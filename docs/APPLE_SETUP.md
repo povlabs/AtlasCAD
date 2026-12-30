@@ -1,6 +1,6 @@
 # Apple build and device proof
 
-**Status** Written and statically checked on Windows. No Apple build, simulator, signing or device run has happened yet. Record results in [progress](PROGRESS.md) only after they run.
+**Status** Built and tested in the simulator on a GitHub-hosted Mac. No signed run on an iPad yet. Results are in [progress](PROGRESS.md).
 
 ## What gets built
 
@@ -96,6 +96,6 @@ Both test commands use the Debug app configuration. The C++ core is always Relea
 
 ## Known limits
 
-- The scripts and project have never run on macOS. OCCT ships an iOS script, but this toolkit selection without FreeType is unverified on iOS.
+- `test-app.sh device` has never run. Only the simulator and unsigned app paths have.
 - The app executable links OCCT statically. That is for the local proof only. LGPL relinking duties and notices must be settled before any distribution, as described in [licensing](LICENSING.md).
 - There is no app icon, archive or distribution setup.

@@ -17,19 +17,32 @@ The C consumer covers normals, winding, index bounds, buffer capacities, a STEP 
 
 ### P2.2 · Apple packaging
 
-Written and reviewed, **not accepted**. Nothing has run on macOS. On Windows, both scripts parse, their pin and SHA-256 match `build-occt.ps1`, their toolkit list matches the 23 DLLs of the Windows build, and OCCT's CMake selects UIKit and disables desktop OpenGL for iOS. The author also ran the scripts against stubbed Apple tools, including failure paths. Acceptance needs the real XCFramework, an Xcode build and the simulator tests. See the [Apple guide](APPLE_SETUP.md).
+Built and tested on a hosted Mac, see below. **Acceptance waits for review of the coordinator's own changes.** Before that run, on Windows, both scripts parsed, their pin and SHA-256 matched `build-occt.ps1`, their toolkit list matched the 23 DLLs of the Windows build, and OCCT's CMake selected UIKit and disabled desktop OpenGL for iOS. The author also ran the scripts against stubbed Apple tools, including failure paths. See the [Apple guide](APPLE_SETUP.md).
 
 ### P2.3 · Native viewport
 
-Written and reviewed, **not accepted**. No Swift or Metal code has been compiled, and none of the 24 XCTests has run. The app reopens the saved STEP file or builds the block, draws it with Metal, supports orbit, pan, zoom and reset, replaces the saved file only after the staged copy passes every exact check, and records a 30 second orbit.
+Compiled, and all 24 XCTests passed on a simulator, see below. **Not accepted** until touch, frame times and offline use are checked on the iPad. The app reopens the saved STEP file or builds the block, draws it with Metal, supports orbit, pan, zoom and reset, replaces the saved file only after the staged copy passes every exact check, and records a 30 second orbit.
 
 The coordinating thread read all sources and made two corrections: the Info.plist keys that expose the STEP file in the Files app, and static references in the renderer's initializer that might not have compiled. Another agent still has to review those two. As a separate check it ported the camera, outline and shader formulas to a throwaway C++ rasteriser fed by the real bridge. The default view showed the three expected faces and the bore wall. From straight above, the bore showed the background. Outlines measured 422.752 mm against 360 + 20π = 422.832 mm, the difference being the chords of the rims. This checks the formulas and winding, not the Swift or Metal code.
 
+### Hosted Mac results
+
+Run [52797910787](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52797910787) at commit `9d36d39`, on a GitHub-hosted M1 Mac with macOS 15 and Xcode 16.4 (16F6).
+
+| Check | Result |
+| --- | --- |
+| Type check of 11 Swift app files, 3 test files and the shaders | Passed on the first attempt |
+| OCCT 8.0.2, 23 static toolkits, iOS 17 arm64 device and simulator | Built. About 8 minutes per platform on the first runs, cached since. |
+| XCFramework | Architecture, platform, C module import and linking of every declared function passed |
+| XCTest, Debug, iPad Pro 11-inch (M4) simulator, iOS 18.5 | 24 passed, 0 failed, 0 skipped, 4.8 s |
+| Release app for iPad, unsigned | 7,357,635 bytes zipped, SHA-256 `1c8145c0b7fb48a40ce7d15b5487fc08460003bbf4398fb95e4ad99c17fe183b` |
+| Screenshot of the running app in the simulator | Drilled block with correct faces, bore wall and outlines, 40 × 30 × 20 mm, 22,429.204 mm³ |
+
+Two earlier runs failed and led to fixes. The first looked for OCCT headers in `inc`, which only Windows uses. The second passed all 24 tests, but the script misread the count, and the app check found that Xcode had not written the Files app keys, which now come from a real plist. The XCFramework and app use the same OCCT pin as Windows. The Metal validation layer was not enabled in these tests.
+
 ### Open gate
 
-P2.2, P2.3 and P2.4 now wait for macOS with Xcode 16 or later, and P2.4 also for a signed run on a physical iPad. No Windows work can close them.
-
-Under D6 the builds run on a GitHub-hosted Mac. The owner reports the target device as an iPad Air (5th generation, M1) on iPadOS 26.6.2 with Developer Mode on.
+P2.4 waits for a signed run on the owner's iPad Air (5th generation, M1) with iPadOS 26.6.2 and Developer Mode on, as the owner reports. The route is Sideloadly under D6. Simulator results do not count as device evidence.
 
 ## 2026-12-30 · Phase 1 portable proof
 
