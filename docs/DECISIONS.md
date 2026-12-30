@@ -1,0 +1,30 @@
+# Decision log
+
+**2026-12-30 · Phase 0.** Only the Product Owner's requirements are binding. All technical choices below are recommendations. Recording this proposal does not authorize implementation.
+
+## D0 · Product constraints · given
+
+The Product Owner requires native, offline iPadOS operation, local exact B-Rep solids, millimetres initially and data integrity before polish. Web, remote desktop and mesh-only modelling fail those requirements. The owner approves major decisions, destructive work and paid services.
+
+## D1 · Portable proof and Apple direction · pending owner
+
+Recommend a Windows-first C++17 experiment against pinned upstream OCCT using MSVC, CMake and CTest. Keep the proposed Apple path open through a small C interface, Swift, SwiftUI, UIKit and a MetalKit viewport. [Architecture and primary evidence](ARCHITECTURE.md) compare options. [Tasks](TASKS.md) limit the requested implementation to Phase 1. Phase 2 would test device viability before investing in sketching.
+
+- **Defer OCCTSwift** despite active releases and broad coverage. Its patched binary could differ from the Windows kernel. Reconsider if building upstream for Apple proves expensive and source, patch, license and device tests pass.
+- **Defer direct Swift exposure of OCCT** because the application would have to manage C++ lifetimes, exception containment and imported API changes. Objective-C++ remains an Apple-side fallback.
+- **Prefer MetalKit over embedding a desktop viewer** to control touch latency, GPU memory and mapping picks back to the model. This incurs engineering work for selection, shading and precision. No comparative performance test has run.
+- **Avoid a new geometry kernel** because the project would have to reproduce robust Booleans, topology validation and STEP exchange before testing the product.
+
+Record owner response here with date, approved scope, constraints and any changed gates. There is no approval on record.
+
+## D2 · Sketch solver · deferred to Phase 3
+
+[FreeCAD 26.3](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3) is a source of reusable ideas and a candidate solver. [PlaneGCS](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/App/planegcs/GCS.h) has distance, angle, parallel and radius constraints, degrees of freedom, conflict and redundancy diagnostics. Test isolation first. [Its implementation](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/App/planegcs/GCS.cpp) uses Boost Graph, FreeCAD Base and configuration headers, and C++20 library features such as `std::numbers`. The header includes Eigen and SketcherGlobal. A C++17 experiment in Phase 1 does not establish solver compatibility.
+
+[Sketcher builds the files into its own module](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/App/CMakeLists.txt), linking Part and FreeCADApp. [Sketch.h](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/App/Sketch.h) includes PyCXX and Part shapes. [App](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/App/CMakeLists.txt) carries Qt and Python integration. Avoid a full port. Compare a minimal native extraction with FreeCAD on well-, under-, over-constrained and degenerate cases. Measure residuals, drag latency, solution continuity and failure recovery. Zero DOF alone cannot certify a consistent sketch.
+
+[SolveSpace v3.3 libslvs](https://github.com/solvespace/solvespace/blob/v3.3/include/slvs.h) offers a C interface, DOF and failed constraint IDs. Keep this alternative deferred pending a GPL-compatible distribution decision. A general nonlinear optimizer would still need geometric equations, singularity handling and diagnostics. See [licensing](LICENSING.md).
+
+## D3 · Persistence and exchange · deferred to Phase 6
+
+Prefer a native versioned model with a separate STEP interchange path. [FreeCAD's document writer](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/App/Document.cpp) stores object data in a ZIP including `Document.xml`. Reading the container would not reproduce object behaviour. Test STEP both ways with FreeCAD first and report lost metadata. Do not promise editable history exchange. Treat [STL as unitless](https://help.autodesk.com/view/fusion360/ENU/?caas=caas%2Fsfdcarticles%2Fsfdcarticles%2FSTL-files-exported-from-Fusion-360-are-scaled-down-in-3d-printing-software.html), with explicit scale on import.
