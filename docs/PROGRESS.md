@@ -17,6 +17,10 @@ Passed in both configurations. One solid, one shell, 7 faces, 9 wires, 15 edges 
 
 The first standalone link lacked TKGeomBase for GProp. The first run failed when a test tried to attach a loose face to a solid, which OCCT refuses. Claude replaced that setup with a free edge and an extra shell face, retained the external free-face test and checked Boolean warnings. Codex reran the corrected suite.
 
+### P1.3 · Mesh extraction
+
+Passed in both configurations. Seven face buffers contain 170 vertices and 160 triangles. The off-origin point reflection initially failed in the test's inverse transform. Codex reproduced the [kernel defect](KNOWN_ISSUES.md) separately, Claude corrected the test oracle and Codex reran all six placements. Winding, normals, chord error, seam closure, revision IDs and post-mesh B-Rep checks passed.
+
 ## 2026-12-30 · Phase 0 feasibility review
 
 **Historical status** Research completed before the [owner decision](DECISIONS.md). These observations predate the Phase 1 builds.

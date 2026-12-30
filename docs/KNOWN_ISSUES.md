@@ -1,6 +1,12 @@
 # Open risks
 
-Phase 0 findings, 2026-12-30. These are unverified assumptions or design risks. There is no executable yet. Record evidence and update status here when a gate passes or fails.
+## Reproduced OCCT limitation · 2026-12-30
+
+OCCT 8.0.2 [gp_Trsf::Invert](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/FoundationClasses/TKMath/gp/gp_Trsf.cxx#L406-L408) negates the offset of a point reflection. With a mirror centre of (1, 2, 3), the origin maps to (2, 4, 6). Applying `Inverted()` then gave (-4, -8, -12) in an independent MSVC probe. Applying the same reflection twice restores the origin. The [mesh test](../tests/mesh.cpp) keeps the off-origin case, checks the forward transform analytically and uses the reflection itself as its inverse. The extractor only applies forward transforms. Retest on kernel upgrades and guard future inverse mapping for picking and mirror features. No upstream source patch was made.
+
+## Risk register
+
+See [progress](PROGRESS.md) for completed checks. Future work must distinguish the small reference case from general product readiness.
 
 | ID | Open risk and consequence | Test or retirement condition | Gate |
 | --- | --- | --- | --- |
