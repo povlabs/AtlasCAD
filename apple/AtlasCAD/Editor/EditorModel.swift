@@ -314,7 +314,7 @@ final class EditorModel: ObservableObject {
             edit { $0.move(p, reach: reach, grid: grid) }
         case .ended(let point):
             guard let (p, reach) = place(point) else { session?.cancelTouch(); return }
-            edit { $0.end(p, reach: reach, grid: grid) }
+            edit { try $0.end(p, reach: reach, grid: grid) }
         case .cancelled: session?.cancelTouch()
         }
     }
