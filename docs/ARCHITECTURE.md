@@ -1,6 +1,6 @@
 # Architecture proposal and feasibility evidence
 
-**For Product Owner review · 2026-12-30.** No component has been adopted or built. The immediate question is whether a small portable core can preserve the same analytic solid through cutting, display preparation and STEP exchange. The signed iPad rendering test is a separate gate.
+**Direction approved · 2026-12-30.** [D1](DECISIONS.md) authorizes the portable proof. The immediate question is whether a small portable core can preserve the same analytic solid through cutting, display preparation and STEP exchange. The signed iPad rendering test is a separate gate.
 
 ## Proposed boundaries
 

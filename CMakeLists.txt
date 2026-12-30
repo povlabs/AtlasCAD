@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.25)
+project(AtlasCAD LANGUAGES CXX)
+
+# Phase 1 portable, headless proof. OCCT is consumed from a build tree (or any
+# other layout) through explicit paths; Debug and Release need matching ones:
+#   -DOCCT_INCLUDE_DIR=<dir containing Standard_Version.hxx>
+#   -DOCCT_LIBRARY_DIR=<dir containing the TK* import libraries>
+#   -DOCCT_BIN_DIR=<dir containing the TK* DLLs>   (shared builds on Windows)
+
+get_property(atlas_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(atlas_multi_config OR NOT CMAKE_BUILD_TYPE)
+  message(FATAL_ERROR
+    "Use a single-config generator (Ninja) and set CMAKE_BUILD_TYPE to match the OCCT build.")
+endif()
+
+set(OCCT_INCLUDE_DIR "" CACHE PATH "OCCT header directory")
+set(OCCT_LIBRARY_DIR "" CACHE PATH "OCCT library directory for this build type")
+set(OCCT_BIN_DIR "" CACHE PATH "OCCT DLL directory for this build type")
+
+if(NOT EXISTS "${OCCT_INCLUDE_DIR}/Standard_Version.hxx")
+  message(FATAL_ERROR "OCCT_INCLUDE_DIR must contain Standard_Version.hxx: '${OCCT_INCLUDE_DIR}'")
+endif()
+if(NOT IS_DIRECTORY "${OCCT_LIBRARY_DIR}")
+  message(FATAL_ERROR "OCCT_LIBRARY_DIR is not a directory: '${OCCT_LIBRARY_DIR}'")
+endif()
+if(WIN32 AND NOT EXISTS "${OCCT_BIN_DIR}/TKernel.dll")
+  message(FATAL_ERROR "OCCT_BIN_DIR must contain TKernel.dll (shared build): '${OCCT_BIN_DIR}'")
+endif()
+
+# Direct link dependencies only; transitive toolkits are resolved by OCCT's DLLs.
+set(atlas_occt_toolkits
+  TKDESTEP TKXSBase TKMesh TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKMath TKernel)
+
+set(atlas_occt_libraries "")
+foreach(toolkit IN LISTS atlas_occt_toolkits)
+  # NO_CACHE: a changed OCCT_LIBRARY_DIR must never leave stale libraries behind.
+  find_library(atlas_${toolkit} NAMES ${toolkit}
+    PATHS "${OCCT_LIBRARY_DIR}" NO_DEFAULT_PATH NO_CACHE)
+  if(NOT atlas_${toolkit})
+    message(FATAL_ERROR "OCCT toolkit ${toolkit} not found in '${OCCT_LIBRARY_DIR}'")
+  endif()
+  list(APPEND atlas_occt_libraries "${atlas_${toolkit}}")
+endforeach()
+
+add_library(atlas_occt INTERFACE)
+target_include_directories(atlas_occt SYSTEM INTERFACE "${OCCT_INCLUDE_DIR}")
+target_link_libraries(atlas_occt INTERFACE ${atlas_occt_libraries})
+target_compile_features(atlas_occt INTERFACE cxx_std_17)
+
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(WIN32)
+  target_compile_definitions(atlas_occt INTERFACE _USE_MATH_DEFINES NOMINMAX)
+endif()
+if(MSVC)
+  add_compile_options(/W4 /permissive- /utf-8)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(atlas_smoke tests/smoke.cpp)
+  target_link_libraries(atlas_smoke PRIVATE atlas_occt)
+  add_test(NAME occt_smoke COMMAND atlas_smoke)
+
+  set_tests_properties(occt_smoke PROPERTIES TIMEOUT 60)
+  if(WIN32)
+    set_property(TEST occt_smoke PROPERTY
+      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
+  endif()
+endif()

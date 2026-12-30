@@ -1,8 +1,19 @@
 # Progress
 
+## 2026-12-30 · Phase 1 portable proof
+
+D1 authorized P1.1–P1.6. Claude wrote the build helper, initial CMake target, smoke test, geometry and mesh code, STEP adapter, proof executable, export driver, tests and verification helper via T3. Codex integrated the targets, reviewed the implementation and reran validation. Work on disjoint source files overlapped kernel compilation.
+
+### P1.1 · Dependency
+
+- Downloaded upstream OCCT 8.0.2 by commit. The [inventory](LICENSING.md) records the source digest and 23 resolved toolkits. The dependency is built from source and linked dynamically.
+- Windows 11 Pro x64, MSVC 19.35.32217.1, Ninja 1.11.0, CMake and CTest 3.25.1-msvc1. Used a temporary drive mapping to avoid a non-ASCII path. Separate Ninja build trees, C++17 and precompiled headers. Checked that Release has no `No_Exception` define. Debug uses the debug runtime.
+- The [setup commands](DEVELOPMENT_SETUP.md) reproduce this configuration. Codex drove the initial dependency builds directly with the same four Ninja targets and seven workers. The offline Release helper reused that build. Separate negative checks rejected a missing offline archive and an incorrect SHA-256.
+- Passed. Both kernel builds completed 4,262 Ninja steps from separate clean directories. Codex built the staged standalone smoke target and ran CTest independently in each configuration. Release and Debug each passed 1/1, exercising a cut, tessellation and in-memory STEP round trip.
+
 ## 2026-12-30 · Phase 0 feasibility review
 
-**Status** Research complete. The [architecture](ARCHITECTURE.md) is proposed. The [owner decision](DECISIONS.md) is pending. No Phase 1 work has started.
+**Historical status** Research completed before the [owner decision](DECISIONS.md). These observations predate the Phase 1 builds.
 
 - Initial inspection found an empty Git repository on `master` with no commits or configured remote.
 - Codex assigned five independent read-only research tasks through T3 Code to Claude (`claudeAgent`, `claude-sonnet-5-6`). All five completed. [Task register](TASKS.md) maps each brief to its outcome.
@@ -20,5 +31,3 @@
 | Kernel and wrapper feasibility | Source inspection only. No compiled OCCT, linked wrapper, binary slice inspection or STEP file. |
 | Geometry, mesh, STEP and failure cases | Unrun. [Test strategy](TEST_STRATEGY.md) defines future checks. |
 | Apple SDK, signing, Metal, Pencil and XCTest | Unrun. Mac, iPad and account access have not been established. |
-
-Next authorized action is to record the Product Owner's decision. If approved, begin P1.1 only and proceed through the agreed gates.

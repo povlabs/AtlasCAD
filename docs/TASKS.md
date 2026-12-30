@@ -1,6 +1,6 @@
 # Task register
 
-Updated 2026-12-30. All implementation tasks are blocked on the Product Owner's [D1 decision](DECISIONS.md). Claude Code is the implementation engineer. Codex assigns each task separately and independently reruns its checks before acceptance.
+The [D1 decision](DECISIONS.md) authorizes Phase 1. Claude Code is the implementation engineer. Codex assigns each task separately and independently reruns its checks before acceptance. See [progress](PROGRESS.md) for results.
 
 ## Phase 0 · Research complete
 
@@ -12,7 +12,7 @@ Updated 2026-12-30. All implementation tasks are blocked on the Product Owner's 
 | D · Host and deployment | Windows tool discovery and Apple documentation | x64 tools resolve. Apple gates remain open. |
 | E · Architecture | Ownership, Swift boundary, MetalKit, selection and failure paths | Proposal ready for review. |
 
-## Phase 1 · Proposed work in order
+## Phase 1 · Acceptance order
 
 **Deliverable** A local command-line proof with reproducible tests and a STEP artifact. No app, UI, Swift package, solver, document format or GPU implementation. Use the same [fixture, measurements and tolerances](TEST_STRATEGY.md) throughout.
 

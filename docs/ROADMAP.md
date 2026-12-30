@@ -1,10 +1,10 @@
 # AtlasCAD Roadmap
 
-**Status** Phase 0 research is complete and awaits the Product Owner's decision. No product phase has started and no feature test has run.
+**Status** Phase 0 complete. Phase 1 approved. See [progress](PROGRESS.md) for execution evidence.
 
-**Gates** The Product Owner must approve before any architecture is adopted or Phase 1 starts. Each later phase starts only after the earlier exit tests are reviewed and accepted.
+**Gates** Each later phase starts only after the earlier exit tests are reviewed and accepted and the next milestone is authorized.
 
-Numeric thresholds below are proposed targets awaiting approval. See [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for scope.
+Numeric thresholds beyond Phase 1 are proposed targets. See [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for scope.
 
 ## Complexity scale
 
@@ -43,7 +43,7 @@ Estimates are relative and carry no calendar meaning.
 - The proposal compares two exact B-Rep integration routes, direct OCCT and OCCTSwift, on STEP support, iPad portability and licensing.
 - Every identified major risk has a stated way to test or retire it.
 
-**Approval to proceed** This is a separate gate and is pending. Completing the research does not adopt any architecture or approve Phase 1. The Product Owner's explicit decision must be recorded in `docs/DECISIONS.md` before Phase 1 starts.
+**Approval to proceed** The Product Owner approved the architecture direction and Phase 1 in [D1](DECISIONS.md).
 
 ## Phase 1 Portable exact geometry proof on Windows
 

@@ -1,8 +1,8 @@
 # AtlasCAD Product Specification
 
-**Status** Phase 0 proposal. All scope below is planned. Zero features are built.
+**Status** Product requirements. Scope below describes the planned application.
 
-**Approval gate** The Product Owner must approve before any architecture is adopted or Phase 1 starts.
+**Approval gate** The Product Owner approved the Phase 1 geometry proof. See [decisions](DECISIONS.md) and [progress](PROGRESS.md).
 
 ## Product
 

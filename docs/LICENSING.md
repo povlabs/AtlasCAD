@@ -1,8 +1,14 @@
 # Candidate Licensing Register
 
-Phase 0 planning for a native, offline iPadOS CAD app. This engineering review leaves legal conclusions to qualified counsel.
+Phase 1 local proof for a native, offline iPadOS CAD app. This engineering review leaves legal conclusions to qualified counsel.
 
-No dependency has been adopted and no AtlasCAD project license has been selected. This register authorizes no paid services and no distribution.
+The portable proof uses Open CASCADE Technology (OCCT) under LGPL 2.1 with the Open CASCADE exception. No AtlasCAD project license has been selected. This register authorizes no paid services and no distribution.
+
+## Proof inventory
+
+- Upstream [commit 83f9abe](https://github.com/Open-Cascade-SAS/OCCT/commit/83f9abe9477af36e4ca218e1468068aed052779f), unmodified. Codeload tar.gz SHA-256 `bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d7ffd4d8b`. [Build script](../tools/build-occt.ps1) records origin, flags and digest. Source, license texts and generated binaries stay in the local build cache.
+- MSVC shared build. The generated OCCT configuration resolves 23 toolkits from four requested targets. They are TKPrim, TKBRep, TKernel, TKMath, TKG2d, TKGeomBase, TKG3d, TKTopAlgo, TKGeomAlgo, TKBO, TKShHealing, TKMesh, TKDESTEP, TKDE, TKXSBase, TKCAF, TKCDF, TKLCAF, TKXCAF, TKService, TKV3d, TKVCAF and TKHLR.
+- Windows SDK and Microsoft C++ runtimes are host dependencies. No FreeType, TBB, FreeImage, FFmpeg or Tcl package is needed in this configuration. No solver or Swift wrapper is linked. Inspect bundled source notices and runtime redistribution rights before any packaging.
 
 ## Candidates
 

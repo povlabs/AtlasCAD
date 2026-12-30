@@ -1,12 +1,12 @@
 # AtlasCAD Test Strategy
 
-**Status** Phase 0 proposal. All tests are planned and unrun. Product Owner approval is pending and no architecture is adopted. See [ROADMAP.md](ROADMAP.md).
+**Status** Approved Phase 1 test design. See [progress](PROGRESS.md) for actual runs. Device and later tests remain planned.
 
 The target is a native offline iPadOS mechanical CAD app where exact B-Rep geometry is authoritative and meshes are derived.
 
 ## Phase 1 setup and fixture
 
-The PM proposes MSVC C++17, CMake, CTest and OCCT V8_0_2 on Windows.
+Use MSVC C++17, CMake, CTest and OCCT V8_0_2 on Windows.
 
 Build a box from the origin with dimensions (40, 30, 20) mm. Subtract a +Z cylinder with base (20, 15, -1) mm, radius 5 mm and height 22 mm.
 
