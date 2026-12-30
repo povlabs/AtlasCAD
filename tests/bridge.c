@@ -481,6 +481,18 @@ static void test_drawn_part(void)
               == ATLAS_ERROR_INVALID_ARGUMENT);
         CHECK(model == kept);
     }
+    /* The sketch frame of the last feature, on the solid before it. */
+    features[1].face_entity = 0;
+    features[1].entity_count = 0;
+    CHECK(atlas_feature_frame(features, 2, sketch, 5, &frame, &failed, message, sizeof message) == ATLAS_OK);
+    CHECK(fabs(frame.origin[2] - 20) < 1e-9 && frame.normal[2] > 0.999);
+    features[1].face_feature = 8;
+    failed = 0;
+    CHECK(atlas_feature_frame(features, 2, sketch, 5, &frame, &failed, message, sizeof message)
+          == ATLAS_ERROR_GEOMETRY);
+    CHECK(failed == 9 && fabs(frame.origin[2] - 20) < 1e-9);
+    CHECK(atlas_feature_frame(features, 1, sketch, 5, &frame, NULL, NULL, 0) == ATLAS_OK);
+    CHECK(frame.origin[2] == 0);
     atlas_model_destroy(model);
 
     CHECK(atlas_base_plane(ATLAS_PLANE_XZ, &frame) == ATLAS_OK);

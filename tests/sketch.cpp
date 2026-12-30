@@ -2,6 +2,7 @@
 
 #include "sketch.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -173,7 +174,7 @@ void testDrag() {
     CHECK(near(s.entities[1].v[3], 21, 1e-3));
     const SketchSolution free = solveSketch({circle(1, 3, 4, 5)}, {}, Drag{center(1), -7, 8});
     CHECK(near(free.entities[0].v[0], -7) && near(free.entities[0].v[1], 8));
-    CHECK(near(free.entities[0].v[2], 5) && free.degreesOfFreedom == 3);
+    CHECK(near(free.entities[0].v[2], 5));
 }
 
 // Geometry where the equations cannot see their own solution. Found by Codex.
@@ -192,12 +193,66 @@ void testSingularStarts() {
     CHECK(throws<SketchConflict>([&] { solveSketch(level, rules(11)); })
           || throws<std::runtime_error>([&] { solveSketch(level, rules(11)); }));
 
+    // The answer does not depend on size, and unrelated geometry never moves.
+    for (const double size : {1000.0, 10.0, 1.0, 0.1, 0.01}) {
+        const std::vector<Entity> both{line(1, 0, 0, size, 0), circle(2, 100, 100, 50)};
+        for (const double share : {0.8, 1.0}) {
+            std::vector<SketchConstraint> two{{1, ConstraintKind::Distance, whole(1), whole(1), size},
+                                              {2, ConstraintKind::DistanceX, start(1), end(1), size * share}};
+            const SketchSolution s = solveSketch(both, two);
+            CHECK(s.degreesOfFreedom == 5 && s.redundant.empty());
+            CHECK(s.entities[1].v[0] == 100 && s.entities[1].v[1] == 100 && s.entities[1].v[2] == 50);
+            // An exact repeat is implied, and it is the repeat that is named.
+            two.push_back({3, ConstraintKind::DistanceX, start(1), end(1), size * share});
+            const SketchSolution repeated = solveSketch(both, two);
+            CHECK(repeated.degreesOfFreedom == 5);
+            CHECK(repeated.redundant == std::vector<std::uint32_t>{3});
+        }
+    }
+
     // Long lines are held to the same distance as short ones.
     const SketchSolution parallel = solveSketch({line(1, 0, 0, 2000, 0), line(2, 0, 5, 2000, 5.0001)},
                                                 {{1, ConstraintKind::Parallel, whole(1), whole(2), 0}});
     const auto& e = parallel.entities;
     const double opening = (e[0].v[3] - e[0].v[1]) * 1.0 - (e[1].v[3] - e[1].v[1]);
     CHECK(near(opening, 0, 1e-6));
+}
+
+// A grid of joined rectangles, and many loose lines, stay quick to drag.
+void testDragTime() {
+    std::vector<Entity> entities;
+    std::vector<SketchConstraint> rules;
+    std::uint32_t id = 1;
+    const auto rule = [&](ConstraintKind kind, Reference a, Reference b) { rules.push_back({id++, kind, a, b, 0}); };
+    for (int i = 0; i < 300; ++i) {
+        const std::uint32_t me = id++;
+        entities.push_back(line(me, 0, i, 10, i));
+        rule(ConstraintKind::Horizontal, whole(me), whole(me));
+    }
+    const std::uint32_t loose = entities.front().id;
+    for (int r = 0; r < 10; ++r) {  // each rectangle starts at the last one's corner
+        const double x = 50 + 10 * r;
+        std::uint32_t e[4];
+        for (std::uint32_t& one : e) one = id++;
+        entities.push_back(line(e[0], x, 0, x + 10, 0));
+        entities.push_back(line(e[1], x + 10, 0, x + 10, 10));
+        entities.push_back(line(e[2], x + 10, 10, x, 10));
+        entities.push_back(line(e[3], x, 10, x, 0));
+        for (int i = 0; i < 4; ++i) {
+            rule(ConstraintKind::Coincident, end(e[i]), start(e[(i + 1) % 4]));
+            rule(i % 2 == 0 ? ConstraintKind::Horizontal : ConstraintKind::Vertical, whole(e[i]), whole(e[i]));
+        }
+        if (r > 0) rule(ConstraintKind::Coincident, start(e[0]), end(entities[entities.size() - 8].id));
+    }
+    const std::uint32_t joined = entities[entities.size() - 3].id;
+    for (const auto& [entity, name] : {std::pair{loose, "loose"}, {joined, "joined"}}) {
+        const auto began = std::chrono::steady_clock::now();
+        const SketchSolution s = solveSketch(entities, rules, Drag{end(entity), 70, 31});
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+        std::printf("drag %s: %.2f ms\n", name, ms);
+        CHECK(s.degreesOfFreedom == -1);
+        CHECK(ms < 1000);  // only catches a collapse; the printed time is the point
+    }
 }
 
 void testInvalidInput() {
@@ -235,6 +290,7 @@ int main() {
         testRelations();
         testDrag();
         testSingularStarts();
+        testDragTime();
         testInvalidInput();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL unexpected: %s\n", error.what());

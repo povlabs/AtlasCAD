@@ -57,7 +57,7 @@ struct Drag {
 
 struct SketchSolution {
     std::vector<Entity> entities;  // same order as the input
-    int degreesOfFreedom;
+    int degreesOfFreedom;                  // -1 after a drag, which skips the diagnosis
     std::vector<std::uint32_t> redundant;  // satisfied, but already implied
 };
 
@@ -68,7 +68,8 @@ struct SketchConflict : std::runtime_error {
     std::vector<std::uint32_t> constraints;
 };
 
-// Throws std::invalid_argument for malformed input, SketchConflict, and
+// Entities that no constraint connects are solved apart and never affect each
+// other. Throws std::invalid_argument for malformed input, SketchConflict, and
 // std::runtime_error if there is no usable solution. The input is never changed.
 SketchSolution solveSketch(const std::vector<Entity>& entities,
                            const std::vector<SketchConstraint>& constraints,

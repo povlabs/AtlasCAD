@@ -391,6 +391,19 @@ void check(const Feature& f, bool first) {
     validateEntities(f.entities);
 }
 
+// Turns any failure into one that names the feature.
+template <class Work>
+void blaming(std::uint32_t feature, Work work) {
+    try {
+        work();
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& error) {
+        const char* const what = error.what();
+        throw FeatureError(feature, what != nullptr && *what != '\0' ? what : "unnamed failure");
+    }
+}
+
 Part apply(const Part& before, const Names& oldNames, const Feature& f, Names& names) {
     const bool first = before.shape.IsNull();
     check(f, first);
@@ -508,33 +521,42 @@ Frame baseFrame(BasePlane plane) {
     throw std::invalid_argument("a face has no fixed frame");
 }
 
-Part buildPart(const std::vector<Feature>& features) {
+namespace {
+
+// Runs the features, leaving coplanar faces unmerged.
+Part assemble(const std::vector<Feature>& features, std::size_t count, Names& names) {
     if (features.empty() || features.size() > kMaxFeatures) {
         throw std::invalid_argument("a part needs between 1 and 1000 features");
     }
-    Part part;  // unsimplified until the end
-    Names names;
+    Part part;
     std::set<std::uint32_t> ids;
-    for (const Feature& feature : features) {
-        try {
+    for (std::size_t i = 0; i < count; ++i) {
+        const Feature& feature = features[i];
+        blaming(feature.id, [&] {
             if (feature.id == 0 || !ids.insert(feature.id).second) fail("reserved or repeated feature ID");
             Names next;
             part = apply(part, names, feature, next);
             names = next;
-        } catch (const std::bad_alloc&) {
-            throw;
-        } catch (const std::exception& error) {
-            const char* const what = error.what();
-            throw FeatureError(feature.id, what != nullptr && *what != '\0' ? what : "unnamed failure");
-        }
+        });
     }
-    try {
-        return simplify(part.shape, names);
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const std::exception& error) {
-        throw FeatureError(features.back().id, error.what());
-    }
+    return part;
+}
+
+}  // namespace
+
+Part buildPart(const std::vector<Feature>& features) {
+    Names names;
+    Part part = assemble(features, features.size(), names);
+    blaming(features.back().id, [&] { part = simplify(part.shape, names); });
+    return part;
+}
+
+Frame lastFrame(const std::vector<Feature>& features) {
+    Names names;
+    const Part before = assemble(features, features.empty() ? 0 : features.size() - 1, names);
+    Frame frame = baseFrame(BasePlane::XY);
+    blaming(features.back().id, [&] { frame = findPlane(features.back(), before.faces); });
+    return frame;
 }
 
 }  // namespace atlas

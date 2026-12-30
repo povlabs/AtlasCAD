@@ -211,6 +211,28 @@ std::vector<atlas::Entity> toEntities(const atlas_sketch_entity* entities, std::
     return out;
 }
 
+std::vector<atlas::Feature> toFeatures(const atlas_feature* features, std::uint64_t feature_count,
+                                       const atlas_sketch_entity* entities, std::uint64_t entity_count) {
+    if (features == nullptr || feature_count == 0 || feature_count > 1000) {
+        throw std::invalid_argument("unusable part arguments");
+    }
+    const std::vector<atlas::Entity> all = toEntities(entities, entity_count);
+    std::vector<atlas::Feature> list;
+    for (std::uint64_t i = 0; i < feature_count; ++i) {
+        const atlas_feature& f = features[i];
+        if (f.entity_start > all.size() || f.entity_count > all.size() - f.entity_start) {
+            throw std::invalid_argument("a feature refers to entities that are not there");
+        }
+        const auto begin = all.begin() + f.entity_start;
+        list.push_back({f.id, static_cast<atlas::Operation>(f.operation),
+                        static_cast<atlas::Extent>(f.extent), f.reversed != 0, f.distance,
+                        static_cast<atlas::BasePlane>(f.plane),
+                        {f.face_feature, static_cast<atlas::FaceRole>(f.face_role), f.face_entity},
+                        {begin, begin + f.entity_count}});
+    }
+    return list;
+}
+
 template <class T>
 atlas_status copyOut(const std::vector<T>& from, T* to, std::uint64_t capacity) noexcept {
     if (to == nullptr) {
@@ -360,23 +382,10 @@ atlas_status atlas_model_build(const atlas_feature* features, uint64_t feature_c
                                char* error_message, uint64_t error_capacity) {
     return guarded(error_message, error_capacity, [&](atlas_status& stage) {
         stage = ATLAS_ERROR_INVALID_ARGUMENT;
-        if (out_model == nullptr || features == nullptr || feature_count == 0 || feature_count > 1000) {
-            throw std::invalid_argument("unusable part arguments");
+        if (out_model == nullptr) {
+            throw std::invalid_argument("out_model is null");
         }
-        const std::vector<atlas::Entity> all = toEntities(entities, entity_count);
-        std::vector<atlas::Feature> list;
-        for (std::uint64_t i = 0; i < feature_count; ++i) {
-            const atlas_feature& f = features[i];
-            if (f.entity_start > all.size() || f.entity_count > all.size() - f.entity_start) {
-                throw std::invalid_argument("a feature refers to entities that are not there");
-            }
-            const auto begin = all.begin() + f.entity_start;
-            list.push_back({f.id, static_cast<atlas::Operation>(f.operation),
-                            static_cast<atlas::Extent>(f.extent), f.reversed != 0, f.distance,
-                            static_cast<atlas::BasePlane>(f.plane),
-                            {f.face_feature, static_cast<atlas::FaceRole>(f.face_role), f.face_entity},
-                            {begin, begin + f.entity_count}});
-        }
+        const std::vector<atlas::Feature> list = toFeatures(features, feature_count, entities, entity_count);
         stage = ATLAS_ERROR_INTERNAL;
         const std::lock_guard<std::mutex> lock(kernelMutex);
         stage = ATLAS_ERROR_GEOMETRY;
@@ -410,6 +419,30 @@ atlas_status atlas_model_build(const atlas_feature* features, uint64_t feature_c
         } catch (...) {
             if (out_failed_feature != nullptr) {
                 *out_failed_feature = failed;
+            }
+            throw;
+        }
+    });
+}
+
+atlas_status atlas_feature_frame(const atlas_feature* features, uint64_t feature_count,
+                                 const atlas_sketch_entity* entities, uint64_t entity_count,
+                                 atlas_frame* out_frame, uint32_t* out_failed_feature,
+                                 char* error_message, uint64_t error_capacity) {
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (out_frame == nullptr) {
+            throw std::invalid_argument("out_frame is null");
+        }
+        const std::vector<atlas::Feature> list = toFeatures(features, feature_count, entities, entity_count);
+        stage = ATLAS_ERROR_INTERNAL;
+        const std::lock_guard<std::mutex> lock(kernelMutex);
+        stage = ATLAS_ERROR_GEOMETRY;
+        try {
+            *out_frame = toFrame(atlas::lastFrame(list));
+        } catch (const atlas::FeatureError& error) {
+            if (out_failed_feature != nullptr) {
+                *out_failed_feature = error.feature;
             }
             throw;
         }

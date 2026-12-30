@@ -74,4 +74,8 @@ struct FeatureError : std::runtime_error {
 // Throws FeatureError naming the feature that failed.
 Part buildPart(const std::vector<Feature>& features);
 
+// The sketch frame of the last feature, on the solid made by those before it.
+// Throws FeatureError.
+Frame lastFrame(const std::vector<Feature>& features);
+
 }  // namespace atlas

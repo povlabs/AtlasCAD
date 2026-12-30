@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <iterator>
+#include <numeric>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -14,7 +17,7 @@ namespace atlas {
 namespace {
 
 constexpr double kTolerance = 1e-7;       // mm
-constexpr double kSmallest = 1e-4;        // mm, shortest line and smallest radius
+constexpr double kSmallest = 1e-3;        // mm, shortest line and smallest radius
 constexpr double kLargest = 1e6;          // mm, coordinates and dimensions
 constexpr std::size_t kMaxEntities = 1000;     // bound the solver's dense matrices
 constexpr std::size_t kMaxConstraints = 2000;
@@ -400,36 +403,152 @@ std::vector<Entity> nudged(std::vector<Entity> entities, double step) {
     return entities;
 }
 
-// Freedom and implied constraints at the solution. The solver counts equations
-// that look alike at this exact geometry. One is only implied if it still holds
-// after it is dropped and the sketch has moved.
-void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& constraints) {
-    if (constraints.empty()) {
-        for (const Entity& e : solution.entities) {
-            solution.degreesOfFreedom += e.kind == EntityKind::Line ? 4 : 3;
+int parameters(const std::vector<Entity>& entities) {
+    int count = 0;
+    for (const Entity& e : entities) count += e.kind == EntityKind::Line ? 4 : 3;
+    return count;
+}
+
+double extent(const std::vector<Entity>& entities) {
+    double size = 0.0;
+    for (const Entity& e : entities) {
+        size = std::max(size, e.kind == EntityKind::Line ? length(along(e)) : e.v[2]);
+    }
+    return size;
+}
+
+// Whether a constraint still holds after it is dropped and the sketch has moved
+// as far as the others let it. Without an answer it counts as implied.
+bool isImplied(const SketchConstraint& dropped, const std::vector<SketchConstraint>& others,
+               const std::vector<Entity>& solution) {
+    // Moving off a level line shortens it only by the square of the step, so the
+    // steps are large and the limit follows the size of the geometry.
+    const double limit = std::max(1e-6, 1e-7 * extent(solution));
+    for (const double step : {0.2, 0.05, 1e-2}) {
+        std::vector<Entity> moved = nudged(solution, step);
+        if (solveFrom(moved, others)) {
+            return residual(dropped, Lookup(moved)) <= limit;
         }
+    }
+    return true;
+}
+
+// Freedom and implied constraints of one connected group at its solution.
+//
+// The solver compares equations at this exact geometry, where different ones can
+// look alike: a level line has the same slope for its length and its width. So
+// every suspect is tested by dropping it, newest first, and what remains of the
+// apparent surplus after that is not real freedom.
+void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& constraints) {
+    const int unknowns = parameters(solution.entities);
+    if (constraints.empty()) {
+        solution.degreesOfFreedom = unknowns;
         return;
     }
-    GCS::VEC_I tags;
+    std::set<std::uint32_t> suspects;
+    int freedom = 0;
     {
         Problem problem(solution.entities, constraints, std::nullopt);
+        GCS::VEC_I tags;
         problem.system().getRedundant(tags);
-        solution.degreesOfFreedom = problem.system().dofsNumber();
+        for (const std::uint32_t id : idsOf(tags, constraints)) suspects.insert(id);
+        freedom = problem.system().dofsNumber();
     }
-    for (const std::uint32_t id : idsOf(tags, constraints)) {
+    solution.degreesOfFreedom = freedom;
+    if (suspects.empty()) {
+        return;
+    }
+    suspects.insert(constraints.back().id);
+
+    int equations = 0;
+    for (const SketchConstraint& c : constraints) equations += c.kind == ConstraintKind::Coincident ? 2 : 1;
+    int surplus = freedom - unknowns + equations;
+    int unexplained = 0;
+    std::vector<SketchConstraint> kept = constraints;
+    for (auto it = constraints.rbegin(); it != constraints.rend(); ++it) {
+        if (suspects.count(it->id) == 0) continue;
         std::vector<SketchConstraint> others;
-        const SketchConstraint* dropped = nullptr;
-        for (const SketchConstraint& c : constraints) {
-            if (c.id == id) dropped = &c;
-            else others.push_back(c);
-        }
-        std::vector<Entity> moved = nudged(solution.entities, 1e-2);
-        if (solveFrom(moved, others) && residual(*dropped, Lookup(moved)) > 1e-5) {
-            solution.degreesOfFreedom = std::max(0, solution.degreesOfFreedom - 1);
+        std::copy_if(kept.begin(), kept.end(), std::back_inserter(others),
+                     [&](const SketchConstraint& c) { return c.id != it->id; });
+        if (isImplied(*it, others, solution.entities)) {
+            solution.redundant.push_back(it->id);
+            surplus -= it->kind == ConstraintKind::Coincident ? 2 : 1;
+            kept = others;
         } else {
-            solution.redundant.push_back(id);
+            ++unexplained;
         }
     }
+    solution.degreesOfFreedom = std::max(0, freedom - std::clamp(unexplained, 0, std::max(surplus, 0)));
+}
+
+// One group of entities that constraints connect, directly or not.
+SketchSolution solveGroup(const std::vector<Entity>& entities,
+                          const std::vector<SketchConstraint>& constraints,
+                          const std::optional<Drag>& drag, bool wantDiagnosis) {
+    std::vector<Entity> start = entities;
+    bool solved = false;
+    if (drag) {
+        // A drag may stop short; the plain pass that follows sharpens it.
+        std::vector<Entity> pulled = entities;
+        solved = attempt(pulled, constraints, drag, GCS::DogLeg);
+        if (std::none_of(pulled.begin(), pulled.end(), degenerate)) start = pulled;
+    }
+    solved = solved || acceptable(start, constraints) || solveFrom(start, constraints);
+    // Some starting geometry hides a solution: a level line cannot see how to
+    // become a sloping one. Step off it a little, then more.
+    for (const double step : {1e-3, 1e-2, 1e-1}) {
+        if (solved) break;
+        start = nudged(entities, step);
+        solved = solveFrom(start, constraints);
+    }
+    if (!solved) {
+        // Only now is a contradiction believable.
+        for (const double step : {1e-3, 0.0}) {
+            Problem problem(nudged(entities, step), constraints, std::nullopt);
+            GCS::VEC_I tags;
+            problem.system().getConflicting(tags);
+            if (!tags.empty()) {
+                throw SketchConflict(idsOf(tags, constraints));
+            }
+        }
+        throw std::runtime_error("no sketch geometry satisfies these constraints");
+    }
+    SketchSolution solution{start, 0, {}};
+    if (wantDiagnosis) {
+        diagnose(solution, constraints);
+    }
+    return solution;
+}
+
+struct Group {
+    std::vector<std::size_t> entities;
+    std::vector<SketchConstraint> constraints;
+};
+
+// The origin is fixed, so sharing it does not connect anything.
+std::vector<Group> connectedGroups(const std::vector<Entity>& entities,
+                                   const std::vector<SketchConstraint>& constraints, const Lookup& at) {
+    std::vector<std::size_t> parent(entities.size());
+    std::iota(parent.begin(), parent.end(), std::size_t{0});
+    const auto root = [&](std::size_t i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    for (const SketchConstraint& c : constraints) {
+        if (c.a.entity != 0 && c.b.entity != 0) parent[root(at.index(c.a.entity))] = root(at.index(c.b.entity));
+    }
+    std::vector<Group> groups;
+    std::unordered_map<std::size_t, std::size_t> groupOf;
+    for (std::size_t i = 0; i < entities.size(); ++i) {
+        const auto [found, isNew] = groupOf.emplace(root(i), groups.size());
+        if (isNew) groups.emplace_back();
+        groups[found->second].entities.push_back(i);
+    }
+    for (const SketchConstraint& c : constraints) {
+        const std::uint32_t entity = c.a.entity != 0 ? c.a.entity : c.b.entity;
+        groups[groupOf.at(root(at.index(entity)))].constraints.push_back(c);
+    }
+    return groups;
 }
 
 }  // namespace
@@ -481,37 +600,24 @@ SketchSolution solveSketch(const std::vector<Entity>& entities,
         at.offset(drag->point);
     }
 
-    SketchSolution solution{entities, 0, {}};
-    std::vector<Entity> start = entities;
-    bool solved = false;
-    if (drag) {
-        // A drag may stop short; the plain pass that follows sharpens it.
-        std::vector<Entity> pulled = entities;
-        solved = attempt(pulled, constraints, drag, GCS::DogLeg);
-        if (std::none_of(pulled.begin(), pulled.end(), degenerate)) start = pulled;
-    }
-    solved = solved || acceptable(start, constraints) || solveFrom(start, constraints);
-    // Some starting geometry hides a solution: a level line cannot see how to
-    // become a sloping one. Step off it a little, then more.
-    for (const double step : {1e-3, 1e-2, 1e-1}) {
-        if (solved) break;
-        start = nudged(entities, step);
-        solved = solveFrom(start, constraints);
-    }
-    if (!solved) {
-        // Only now is a contradiction believable.
-        for (const double step : {1e-3, 0.0}) {
-            Problem problem(nudged(entities, step), constraints, std::nullopt);
-            GCS::VEC_I tags;
-            problem.system().getConflicting(tags);
-            if (!tags.empty()) {
-                throw SketchConflict(idsOf(tags, constraints));
-            }
+    // Groups are independent, so a change in one never moves another, and a drag
+    // costs no more than the group it pulls.
+    SketchSolution solution{entities, drag ? -1 : 0, {}};
+    for (const Group& group : connectedGroups(entities, constraints, at)) {
+        std::vector<Entity> members;
+        bool pulled = false;
+        for (const std::size_t i : group.entities) {
+            members.push_back(entities[i]);
+            pulled = pulled || (drag && drag->point.entity == entities[i].id);
         }
-        throw std::runtime_error("no sketch geometry satisfies these constraints");
+        const SketchSolution part =
+            solveGroup(members, group.constraints, pulled ? drag : std::nullopt, !drag);
+        for (std::size_t k = 0; k < group.entities.size(); ++k) {
+            solution.entities[group.entities[k]] = part.entities[k];
+        }
+        if (!drag) solution.degreesOfFreedom += part.degreesOfFreedom;
+        solution.redundant.insert(solution.redundant.end(), part.redundant.begin(), part.redundant.end());
     }
-    solution.entities = start;
-    diagnose(solution, constraints);
     return solution;
 }
 

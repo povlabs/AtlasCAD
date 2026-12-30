@@ -130,7 +130,7 @@ typedef struct atlas_sketch_drag {
 } atlas_sketch_drag;
 
 typedef struct atlas_sketch_result {
-    int32_t degrees_of_freedom; /* 0: fully defined */
+    int32_t degrees_of_freedom; /* 0: fully defined, -1: not counted (drags) */
     uint32_t constraint_count;  /* IDs written to out_constraint_ids */
 } atlas_sketch_result;
 
@@ -138,7 +138,10 @@ typedef struct atlas_sketch_result {
  * Moves the entities so that every constraint holds within 1e-7 mm. drag may be
  * NULL. out_entities receives entity_count entities in input order and may
  * overlap entities. Constraint IDs must be unique and not 0. out_constraint_ids needs constraint_count
- * elements. On success it lists constraints that others already imply.
+ * elements. On success it lists constraints that others already imply, newest
+ * first. Entities that no constraint connects never affect each other. With a
+ * drag, freedom and implied constraints are not worked out, so that dragging
+ * stays quick; they do not change while only positions do.
  *
  * ATLAS_ERROR_CONFLICT leaves out_entities alone, sets out_result and lists the
  * contradicting constraints instead.
@@ -214,6 +217,20 @@ typedef struct atlas_frame {
     double y_axis[3];
     double normal[3];
 } atlas_frame;
+
+/*
+ * The sketch frame of the last feature given, found the same way as in a
+ * rebuild: on the solid that the features before it make. Its own sketch is not
+ * used. Fails like atlas_model_build.
+ */
+atlas_status atlas_feature_frame(const atlas_feature *features,
+                                 uint64_t feature_count,
+                                 const atlas_sketch_entity *entities,
+                                 uint64_t entity_count,
+                                 atlas_frame *out_frame,
+                                 uint32_t *out_failed_feature,
+                                 char *error_message,
+                                 uint64_t error_capacity);
 
 /* The frame of ATLAS_PLANE_XY, _XZ or _YZ. */
 atlas_status atlas_base_plane(int32_t plane, atlas_frame *out_frame);
