@@ -29,6 +29,8 @@ The coordinating thread read all sources and made two corrections: the Info.plis
 
 P2.2, P2.3 and P2.4 now wait for macOS with Xcode 16 or later, and P2.4 also for a signed run on a physical iPad. No Windows work can close them.
 
+Under D6 the builds run on a GitHub-hosted Mac. The owner reports the target device as an iPad Air (5th generation, M1) on iPadOS 26.6.2 with Developer Mode on.
+
 ## 2026-12-30 · Phase 1 portable proof
 
 D1 authorized P1.1–P1.6. Claude wrote the build helper, initial CMake target, smoke test, geometry and mesh code, STEP adapter, proof executable, export driver, tests and verification helper via T3. Codex integrated the targets, reviewed the implementation and reran validation. Work on disjoint source files overlapped kernel compilation.
