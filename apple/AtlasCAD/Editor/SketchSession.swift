@@ -61,7 +61,8 @@ struct SketchSession {
         undoStack.append(sketch)
         redoStack = []
         solved = result
-        selection.removeAll { sketch.position($0) == nil && sketch.entity($0.entity) == nil }
+        let kept = result.sketch
+        selection.removeAll { kept.position($0) == nil && kept.entity($0.entity) == nil }
     }
 
     mutating func undo() {
