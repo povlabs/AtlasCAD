@@ -52,8 +52,47 @@ final class KernelModel {
 
     /// Rebuilds the part, which needs at least one feature.
     static func build(_ document: PartDocument) throws -> KernelModel {
+        let (features, entities) = lower(document.features)
+        var failed: UInt32 = 0
+        return try naming(&failed) { failed in
+            try make { model, message, capacity in
+                atlas_model_build(features, UInt64(features.count), entities, UInt64(entities.count),
+                                  model, failed, message, capacity)
+            }
+        }
+    }
+
+    /// The sketch plane of a feature, on the solid that the features before it make.
+    static func sketchFrame(of id: UInt32, in document: PartDocument) throws -> PlaneFrame {
+        guard let index = document.features.firstIndex(where: { $0.id == id }) else {
+            throw KernelError(kind: .invalidArgument, diagnostic: "unknown feature")
+        }
+        let (features, entities) = lower(Array(document.features[...index]))
+        var failed: UInt32 = 0
+        var frame = atlas_frame()
+        try naming(&failed) { failed in
+            try check { message, capacity in
+                atlas_feature_frame(features, UInt64(features.count), entities, UInt64(entities.count),
+                                    &frame, failed, message, capacity)
+            }
+        }
+        return PlaneFrame(frame)
+    }
+
+    private static func naming<Value>(
+        _ failed: inout UInt32, _ work: (UnsafeMutablePointer<UInt32>) throws -> Value
+    ) throws -> Value {
+        do {
+            return try withUnsafeMutablePointer(to: &failed) { try work($0) }
+        } catch var error as KernelError {
+            if failed != 0 { error.feature = failed }
+            throw error
+        }
+    }
+
+    private static func lower(_ features: [PartFeature]) -> ([atlas_feature], [atlas_sketch_entity]) {
         var entities: [atlas_sketch_entity] = []
-        let features = document.features.map { feature -> atlas_feature in
+        let lowered = features.map { feature -> atlas_feature in
             var value = atlas_feature()
             value.id = feature.id
             value.operation = feature.operation.rawValue
@@ -75,16 +114,7 @@ final class KernelModel {
             entities += feature.sketch.entities.map(\.cValue)
             return value
         }
-        var failed: UInt32 = 0
-        do {
-            return try make { model, message, capacity in
-                atlas_model_build(features, UInt64(features.count), entities, UInt64(entities.count),
-                                  model, &failed, message, capacity)
-            }
-        } catch var error as KernelError {
-            if failed != 0 { error.feature = failed }
-            throw error
-        }
+        return (lowered, entities)
     }
 
     static func basePlane(_ plane: SketchPlane) -> PlaneFrame? {

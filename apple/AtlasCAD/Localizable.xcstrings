@@ -914,6 +914,17 @@
         }
       }
     },
+    "The file was changed outside AtlasCAD, so nothing was saved. Close the part and open it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya AtlasCAD dışında değiştirilmiş, bu yüzden kaydedilmedi. Parçayı kapatıp yeniden aç."
+          }
+        }
+      }
+    },
     "The geometry core does not match this app.": {
       "extractionState": "manual",
       "localizations": {

@@ -3,7 +3,7 @@ import Foundation
 
 struct SolvedSketch: Equatable {
     var sketch: Sketch
-    /// Zero when the sketch is fully defined.
+    /// Zero when the sketch is fully defined. Not counted after a drag.
     var freedom: Int
     /// Constraints that others already imply.
     var implied: Set<UInt32>

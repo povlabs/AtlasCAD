@@ -1,8 +1,9 @@
 import Foundation
 import simd
 
-/// One open part. The document only changes through `commit`, after the solid
-/// has been rebuilt from the new version. A failure leaves everything as it was.
+/// One open part. The document only changes through `commit`: the solid is
+/// rebuilt, the file is written, and only then does the new version count. A
+/// failure at any point leaves document, history, file and screen as they were.
 @MainActor
 final class EditorModel: ObservableObject {
     struct Notice: Equatable {
@@ -38,6 +39,8 @@ final class EditorModel: ObservableObject {
     @Published private(set) var draft: Draft?
     @Published private(set) var selectedFace: UInt32 = 0
     @Published private(set) var isBusy = false
+    /// True from accepting a change until it is saved or refused.
+    @Published private(set) var isCommitting = false
     @Published private(set) var isMeasuring = false
     @Published var notice: Notice?
     @Published var request: NumberRequest?
@@ -50,6 +53,13 @@ final class EditorModel: ObservableObject {
     let viewport: ViewportController?
     private let library: PartLibrary
     private let kernel: KernelService
+    /// What the document looks like. Previews replace the screen, never this.
+    private var committed = ViewportController.Prepared.empty
+    /// The file as last read or written, to notice changes made elsewhere.
+    private var savedData: Data?
+    /// The draft whose sketch is open. It returns when the sketch is closed.
+    private var suspended: Draft?
+    /// Results of a build only count while its number is current.
     private var buildNumber = 0
     private var measurement: Task<Void, Never>?
 
@@ -73,46 +83,79 @@ final class EditorModel: ObservableObject {
     var mesh: MeshSnapshot? { viewport?.mesh }
     var canUndo: Bool { session.map { !$0.undoStack.isEmpty } ?? (!undoStack.isEmpty && draft == nil && !isBusy) }
     var canRedo: Bool { session.map { !$0.redoStack.isEmpty } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
-    var isIdle: Bool { isLoaded && session == nil && draft == nil && !isBusy && !isMeasuring }
+    var isIdle: Bool { isLoaded && session == nil && draft == nil && !isBusy && !isCommitting && !isMeasuring }
 
     // MARK: Document
 
     func open() async {
         do {
-            document = try library.load(url)
+            let file = try library.load(url)
+            document = file.document
+            savedData = file.data
             isLoaded = true
         } catch {
             notice = Notice(text: error.localizedDescription, isError: true)
             return
         }
-        await attempt { try await self.show(self.document) }
+        await attempt {
+            guard let prepared = try await self.build(self.document) else { return }
+            self.committed = prepared
+            self.viewport?.display(prepared)
+        }
         viewport?.resetCamera()
     }
 
-    /// Rebuilds and shows a document. A newer call makes this one end as cancelled.
-    private func show(_ next: PartDocument) async throws {
+    /// Rebuilds a document without showing it. Nil if a newer build or a
+    /// cancellation has made the result pointless, even if it failed.
+    private func build(_ next: PartDocument) async throws -> ViewportController.Prepared? {
         buildNumber += 1
         let number = buildNumber
         isBusy = true
         defer { if number == buildNumber { isBusy = false } }
-        let mesh = try await kernel.build(next)
-        guard number == buildNumber else { throw CancellationError() }
-        try viewport?.show(mesh)
+        do {
+            let mesh = try await kernel.build(next)
+            guard number == buildNumber else { return nil }
+            return try viewport?.prepare(mesh) ?? .empty
+        } catch {
+            if number != buildNumber { return nil }
+            throw error
+        }
+    }
+
+    /// Drops any preview, running or shown.
+    private func showCommitted() {
+        buildNumber += 1
+        isBusy = false
+        viewport?.display(committed)
         selectedFace = 0
     }
 
-    /// Adopts and saves a changed document once its solid exists.
+    /// Moves to another version of the document. `history` updates the undo and
+    /// redo lists and runs only on success.
     @discardableResult
-    private func commit(_ next: PartDocument, keepingHistory: Bool = true) async -> Bool {
+    private func commit(_ next: PartDocument, history: () -> Void) async -> Bool {
         guard next != document else { return true }
-        return await attempt {
-            try await self.show(next)
-            if keepingHistory {
-                self.undoStack.append(self.document)
-                self.redoStack = []
-            }
+        isCommitting = true
+        defer { isCommitting = false }
+        var isDone = false
+        await attempt {
+            guard let prepared = try await self.build(next) else { return }
+            self.savedData = try self.library.save(next, to: self.url, replacing: self.savedData)
+            history()
             self.document = next
-            try self.library.save(next, to: self.url)
+            self.committed = prepared
+            self.viewport?.display(prepared)
+            self.selectedFace = 0
+            isDone = true
+        }
+        return isDone
+    }
+
+    private func commitEdit(_ next: PartDocument) async -> Bool {
+        let earlier = document
+        return await commit(next) {
+            self.undoStack.append(earlier)
+            self.redoStack = []
         }
     }
 
@@ -121,10 +164,8 @@ final class EditorModel: ObservableObject {
         do {
             try await work()
             return true
-        } catch is CancellationError {
-            return false
         } catch {
-            notice = Notice(text: describe(error), isError: true)
+            if !(error is CancellationError) { notice = Notice(text: describe(error), isError: true) }
             return false
         }
     }
@@ -141,11 +182,11 @@ final class EditorModel: ObservableObject {
         notice = nil
         if session != nil { session?.undo(); return }
         guard isIdle, let earlier = undoStack.last else { return }
+        let current = document
         Task {
-            let current = document
-            if await commit(earlier, keepingHistory: false) {
-                undoStack.removeLast()
-                redoStack.append(current)
+            await commit(earlier) {
+                self.undoStack.removeLast()
+                self.redoStack.append(current)
             }
         }
     }
@@ -154,16 +195,17 @@ final class EditorModel: ObservableObject {
         notice = nil
         if session != nil { session?.redo(); return }
         guard isIdle, let later = redoStack.last else { return }
+        let current = document
         Task {
-            let current = document
-            if await commit(later, keepingHistory: false) {
-                redoStack.removeLast()
-                undoStack.append(current)
+            await commit(later) {
+                self.redoStack.removeLast()
+                self.undoStack.append(current)
             }
         }
     }
 
     func rename(to name: String) {
+        guard isIdle else { return }
         do {
             url = try library.rename(url, to: name)
         } catch {
@@ -195,30 +237,30 @@ final class EditorModel: ObservableObject {
         startSketch(feature: nil, plane: plane, frame: frame, sketch: Sketch())
     }
 
+    /// Opens the sketch of the current draft, which keeps its other settings, or
+    /// of a feature.
     func editSketch(of id: UInt32) {
-        guard let feature = document.feature(id) else { return }
-        let frame: PlaneFrame?
-        if case .face(let name) = feature.plane {
-            frame = mesh?.faces.first { $0.name == name }?.frame ?? storedFrame(of: feature)
-        } else {
-            frame = KernelModel.basePlane(feature.plane)
+        guard isLoaded, session == nil, !isMeasuring else { return }
+        guard let feature = draft?.feature.id == id ? draft?.feature : document.feature(id),
+              let start = draft ?? document.feature(id).map({ Draft(feature: $0, isNew: false, isChecked: true) })
+        else { return }
+        var context = document
+        context.put(feature)
+        draft = nil
+        showCommitted()
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            do {
+                // The same lookup as in a rebuild, so the plane cannot differ.
+                let frame = try await kernel.sketchFrame(of: id, in: context)
+                suspended = start
+                startSketch(feature: id, plane: feature.plane, frame: frame, sketch: feature.sketch)
+            } catch {
+                draft = start
+                notice = Notice(text: describe(error), isError: true)
+            }
         }
-        guard let frame else {
-            notice = Notice(text: String(localized: "The face of this sketch is not visible in the finished part."), isError: true)
-            return
-        }
-        cancelDraft()
-        startSketch(feature: id, plane: feature.plane, frame: frame, sketch: feature.sketch)
-    }
-
-    /// The face as it was when the feature was applied, from the steps before it.
-    private func storedFrame(of feature: PartFeature) -> PlaneFrame? {
-        guard case .face(let name) = feature.plane,
-              let index = document.features.firstIndex(where: { $0.id == feature.id }), index > 0 else { return nil }
-        var earlier = document
-        earlier.features.removeSubrange(index...)
-        let mesh = try? KernelModel.build(earlier).snapshot()
-        return mesh?.faces.first { $0.name == name }?.frame
     }
 
     private func startSketch(feature: UInt32?, plane: SketchPlane, frame: PlaneFrame, sketch: Sketch) {
@@ -226,6 +268,8 @@ final class EditorModel: ObservableObject {
         do {
             session = try SketchSession(feature: feature, plane: plane, frame: frame, sketch: sketch)
         } catch {
+            draft = suspended
+            suspended = nil
             notice = Notice(text: error.localizedDescription, isError: true)
             return
         }
@@ -256,25 +300,31 @@ final class EditorModel: ObservableObject {
         session = nil
         notice = nil
         viewport?.endSketch()
+        draft = suspended
+        suspended = nil
+        if draft != nil { previewDraft() }
     }
 
     /// Hands the finished sketch to a feature draft.
     func finishSketch() {
         guard let session else { return }
-        var draft: Draft
-        if let id = session.feature, let existing = document.feature(id) {
-            draft = Draft(feature: existing, isNew: false)
-            draft.feature.sketch = session.sketch
+        var next: Draft
+        if let suspended {
+            next = suspended
+            next.feature.sketch = session.sketch
         } else {
-            var next = document
-            let onFace: Bool = if case .face = session.plane { true } else { false }
-            draft = Draft(feature: PartFeature(id: next.makeID(), plane: session.plane, sketch: session.sketch), isNew: true)
+            var ids = document
+            next = Draft(feature: PartFeature(id: ids.makeID(), plane: session.plane, sketch: session.sketch), isNew: true)
             // On a face a closed shape is usually a hole or a pocket.
-            if onFace { draft.feature.operation = .cut; draft.feature.extent = .throughAll }
+            if case .face = session.plane {
+                next.feature.operation = .cut
+                next.feature.extent = .throughAll
+            }
         }
+        suspended = nil
         self.session = nil
         viewport?.endSketch()
-        self.draft = draft
+        draft = next
         previewDraft()
     }
 
@@ -354,7 +404,7 @@ final class EditorModel: ObservableObject {
     }
 
     func changeDraft(_ change: (inout PartFeature) -> Void) {
-        guard var next = draft else { return }
+        guard var next = draft, !isCommitting else { return }
         change(&next.feature)
         if next.feature.operation == .add, next.feature.extent == .throughAll { next.feature.extent = .oneSide }
         guard next.feature != draft?.feature else { return }
@@ -369,10 +419,11 @@ final class EditorModel: ObservableObject {
         next.put(feature)
         Task {
             do {
-                try await show(next)
+                guard let prepared = try await build(next) else { return }
+                viewport?.display(prepared)
+                selectedFace = 0
                 draft?.failure = nil
                 draft?.isChecked = true
-            } catch is CancellationError {
             } catch {
                 draft?.failure = (error as? KernelError)?.feature == feature.id
                     ? error.localizedDescription : describe(error)
@@ -380,29 +431,30 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Keeps the draft open if it cannot be saved, so nothing has to be redone.
     func acceptDraft() {
-        guard let draft, draft.isChecked, draft.failure == nil else { return }
+        guard let draft, draft.isChecked, draft.failure == nil, !isBusy, !isCommitting else { return }
         var next = document
         if draft.isNew { _ = next.makeID() }
         next.put(draft.feature)
-        self.draft = nil
-        Task { await commit(next) }
+        Task {
+            if await commitEdit(next) { self.draft = nil }
+        }
     }
 
     func cancelDraft() {
-        guard let old = draft else { return }
+        guard draft != nil, !isCommitting else { return }
         draft = nil
-        var shown = document
-        shown.put(old.feature)
-        guard shown != document else { return }
-        Task { await attempt { try await self.show(self.document) } }
+        showCommitted()
     }
 
     func deleteFeature(_ id: UInt32) {
-        cancelDraft()
+        guard isLoaded, session == nil, !isMeasuring else { return }
+        draft = nil
+        showCommitted()
         var next = document
         next.features.removeAll { $0.id == id }
-        Task { await commit(next) }
+        Task { await commitEdit(next) }
     }
 
     // MARK: Export and measurement

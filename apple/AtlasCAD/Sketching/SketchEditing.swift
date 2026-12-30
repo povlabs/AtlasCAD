@@ -10,11 +10,10 @@ struct Snap: Equatable {
 // Drawing. These only change the value; the caller solves the result.
 extension Sketch {
     /// The nearest existing point within `reach`, otherwise a grid position.
-    func snap(_ p: SIMD2<Double>, reach: Double, grid: Double, excluding: Set<UInt32> = []) -> Snap {
-        let near = points.filter { $0.entity == 0 || !excluding.contains($0.entity) }
-            .compactMap { ref in position(ref).map { (ref, $0, simd_distance($0, p)) } }
-            .filter { $0.2 <= reach }.min { $0.2 < $1.2 }
-        if let near { return Snap(position: near.1, point: near.0) }
+    func snap(_ p: SIMD2<Double>, reach: Double, grid: Double) -> Snap {
+        let near = points.map { ($0, simd_distance($0.position, p)) }
+            .filter { $0.1 <= reach }.min { $0.1 < $1.1 }?.0
+        if let near { return Snap(position: near.position, point: near.ref) }
         guard grid > 0 else { return Snap(position: p, point: nil) }
         return Snap(position: (p / grid).rounded(.toNearestOrAwayFromZero) * grid, point: nil)
     }

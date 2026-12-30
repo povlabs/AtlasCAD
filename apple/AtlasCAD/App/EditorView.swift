@@ -68,7 +68,7 @@ struct EditorView: View {
         HStack(spacing: 14) {
             if model.session == nil {
                 Button(action: close) { Label("Parts", systemImage: "chevron.left") }
-                    .disabled(model.isBusy)
+                    .disabled(model.isLoaded && !model.isIdle)
             } else {
                 Button("Cancel") { model.cancelSketch() }
             }
@@ -415,14 +415,14 @@ private struct FeaturePanel: View {
                         }
                     }
                     Spacer(minLength: 12)
+                    Button("Edit sketch") { model.editSketch(of: draft.feature.id) }
                     if !draft.isNew {
-                        Button("Edit sketch") { model.editSketch(of: draft.feature.id) }
                         Button("Delete", role: .destructive) { model.deleteFeature(draft.feature.id) }
                     }
                     Button("Cancel") { model.cancelDraft() }
                     Button("Done") { model.acceptDraft() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!draft.isChecked || draft.failure != nil)
+                        .disabled(!draft.isChecked || draft.failure != nil || !showsDraft(draft.feature))
                 }
                 .buttonStyle(.bordered)
                 if let failure = draft.failure {
@@ -431,8 +431,14 @@ private struct FeaturePanel: View {
             }
             .frame(maxWidth: 760)
             .panel()
+            .disabled(model.isCommitting)
             .onAppear { distance = Measure.field(draft.feature.distance) }
         }
+    }
+
+    /// Whether the number on screen is the one that would be used.
+    private func showsDraft(_ feature: PartFeature) -> Bool {
+        feature.extent == .throughAll || Measure.parse(distance).map(Measure.field) == Measure.field(feature.distance)
     }
 
     private func set(_ value: Double) {

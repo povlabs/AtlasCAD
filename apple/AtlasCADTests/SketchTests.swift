@@ -80,6 +80,7 @@ final class SketchTests: XCTestCase {
         guard case .circle(let center, let radius)? = s.sketch.entity(id)?.shape else { return XCTFail() }
         XCTAssertLessThan(simd_distance(center, SIMD2(-8, 30)), 1e-3)
         XCTAssertEqual(radius, 6, accuracy: 1e-6)
+        XCTAssertEqual(s.solved.freedom, 2)  // still known after a drag
         s.undo()
         XCTAssertEqual(s.sketch.position(PointRef(entity: id, role: .center)), SIMD2(20, 15))
 
@@ -120,8 +121,13 @@ final class DocumentTests: XCTestCase {
         let document = try Demo.flange()
         XCTAssertEqual(try PartDocument(decoding: document.encoded()), document)
         let url = try library.create(named: "Parça")
-        try library.save(document, to: url)
-        XCTAssertEqual(try library.load(url), document)
+        let empty = try library.load(url).data
+        let saved = try library.save(document, to: url, replacing: empty)
+        XCTAssertEqual(saved, try Data(contentsOf: url))
+        XCTAssertEqual(try library.load(url).document, document)
+        // Someone else's version is never replaced.
+        XCTAssertThrowsError(try library.save(PartDocument(), to: url, replacing: empty))
+        XCTAssertEqual(try library.load(url).document, document)
         XCTAssertEqual(library.items().map(\.name), ["Parça"])
     }
 
@@ -132,9 +138,11 @@ final class DocumentTests: XCTestCase {
             .replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2").utf8)
         let reused = Data(String(decoding: good, as: UTF8.self)
             .replacingOccurrences(of: "\"nextID\" : 5", with: "\"nextID\" : 2").utf8)
+        let exhausted = Data(String(decoding: good, as: UTF8.self)
+            .replacingOccurrences(of: "\"nextID\" : 5", with: "\"nextID\" : 4294967295").utf8)
         XCTAssertNotEqual(newer, good)
         XCTAssertNotEqual(reused, good)
-        for (data, expected) in [(newer, PartDocument.ReadError.newerVersion), (reused, .damaged),
+        for (data, expected) in [(newer, PartDocument.ReadError.newerVersion), (reused, .damaged), (exhausted, .damaged),
                                  (good.prefix(good.count / 2), .damaged), (Data(), .damaged)] {
             try data.write(to: url)
             XCTAssertThrowsError(try library.load(url)) { XCTAssertEqual($0 as? PartDocument.ReadError, expected) }
@@ -211,7 +219,7 @@ final class EditorTests: XCTestCase {
         let exact = 24_000 - 500 * Double.pi
         XCTAssertEqual(try XCTUnwrap(model.mesh).volume, exact, accuracy: 1e-6 * exact)
         let drilled = model.document
-        XCTAssertEqual(try library.load(url), drilled)
+        XCTAssertEqual(try library.load(url).document, drilled)
 
         // An early change rebuilds the later step.
         model.editFeature(block)
@@ -222,7 +230,7 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(model.mesh).volume, exact * 8 / 20, accuracy: 0.01)
         model.undo()
         try await settle(model) { model.isIdle && model.document == drilled }
-        XCTAssertEqual(try library.load(url), drilled)
+        XCTAssertEqual(try library.load(url).document, drilled)
         XCTAssertTrue(model.canRedo)
 
         // Deleting the block would orphan the hole, so it is refused.
@@ -230,7 +238,7 @@ final class EditorTests: XCTestCase {
         try await settle(model) { model.notice?.isError == true && model.isIdle }
         XCTAssertEqual(model.document, drilled)
         XCTAssertEqual(try XCTUnwrap(model.mesh).volume, exact, accuracy: 1e-6 * exact)
-        XCTAssertEqual(try library.load(url), drilled)
+        XCTAssertEqual(try library.load(url).document, drilled)
 
         // A fresh editor shows the same part.
         let again = EditorModel(url: url, library: library)
@@ -251,13 +259,137 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), broken)
     }
 
-    func testABadDraftCannotBeAcceptedAndCancelRestores() async throws {
+    private func openFlange() async throws -> (model: EditorModel, url: URL, document: PartDocument, volume: Double) {
         let url = library.folder.appendingPathComponent("Flange.atlascad")
         let document = try Demo.flange()
-        try library.save(document, to: url)
+        try library.save(document, to: url, replacing: nil)
         let model = EditorModel(url: url, library: library)
         await model.open()
-        let volume = try XCTUnwrap(model.mesh).volume
+        return (model, url, document, try XCTUnwrap(model.mesh).volume)
+    }
+
+    private func setFolderWritable(_ writable: Bool) throws {
+        try FileManager.default.setAttributes([.posixPermissions: writable ? 0o755 : 0o555],
+                                              ofItemAtPath: library.folder.path)
+    }
+
+    /// Nothing counts until it is on disk: not the document, the history or the view.
+    func testAFailedSaveChangesNothingAndCanBeRetried() async throws {
+        let (model, url, document, volume) = try await openFlange()
+        let before = try Data(contentsOf: url)
+        defer { try? setFolderWritable(true) }
+
+        model.editFeature(document.features[0].id)
+        model.changeDraft { $0.distance = 20 }
+        try await settle(model) { model.draft?.isChecked == true }
+        try setFolderWritable(false)
+        model.acceptDraft()
+        try await settle(model) { model.notice?.isError == true && !model.isBusy }
+        XCTAssertEqual(model.document, document)
+        XCTAssertFalse(model.canUndo)
+        XCTAssertEqual(model.draft?.feature.distance, 20)  // kept for another try
+        XCTAssertEqual(try Data(contentsOf: url), before)
+
+        try setFolderWritable(true)
+        model.acceptDraft()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(try library.load(url).document, model.document)
+        XCTAssertEqual(model.document.features[0].distance, 20)
+
+        // The same for undo: file and history stay in step.
+        let changed = model.document
+        try setFolderWritable(false)
+        model.undo()
+        try await settle(model) { model.notice?.isError == true && model.isIdle }
+        XCTAssertEqual(model.document, changed)
+        XCTAssertTrue(model.canUndo)
+        try setFolderWritable(true)
+        model.undo()
+        try await settle(model) { model.isIdle && model.document == document }
+        XCTAssertEqual(try library.load(url).document, document)
+        XCTAssertFalse(model.canUndo)
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+    }
+
+    func testAFileChangedElsewhereIsNotReplaced() async throws {
+        let (model, url, document, _) = try await openFlange()
+        let other = try PartDocument().encoded()
+        try other.write(to: url)
+        model.editFeature(document.features[0].id)
+        model.changeDraft { $0.distance = 20 }
+        try await settle(model) { model.draft?.isChecked == true }
+        model.acceptDraft()
+        try await settle(model) { model.notice?.isError == true && !model.isBusy }
+        XCTAssertEqual(try Data(contentsOf: url), other)
+        XCTAssertEqual(model.document, document)
+    }
+
+    /// Deleting from a changed preview must not leave that preview on screen.
+    func testARefusedDeletionShowsTheSavedPart() async throws {
+        let (model, url, document, volume) = try await openFlange()
+        model.editFeature(document.features[0].id)
+        model.changeDraft { $0.distance = 30 }
+        try await settle(model) { model.draft?.isChecked == true }
+        XCTAssertNotEqual(try XCTUnwrap(model.mesh).volume, volume)
+        model.deleteFeature(document.features[0].id)
+        try await settle(model) { model.notice?.isError == true && model.isIdle }
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+        XCTAssertEqual(model.document, document)
+        XCTAssertEqual(try library.load(url).document, document)
+    }
+
+    /// Going back into the sketch keeps what the draft already holds.
+    func testReopeningTheSketchKeepsTheDraft() async throws {
+        let (model, _, document, _) = try await openFlange()
+        let bolts = document.features[3]
+        model.editFeature(bolts.id)
+        model.changeDraft { $0.extent = .oneSide; $0.distance = 5 }
+        for size in [6.0, 7.0] {
+            model.editSketch(of: bolts.id)
+            try await settle(model) { model.session != nil }
+            let rule = try XCTUnwrap(model.session?.sketch.constraints.first { $0.kind == .diameter })
+            XCTAssertEqual(rule.value, size == 6 ? 8 : 6)
+            model.edit { try $0.setValue(size, of: rule.id) }
+            model.finishSketch()
+            XCTAssertEqual(model.draft?.feature.distance, 5)
+            XCTAssertEqual(model.draft?.feature.extent, .oneSide)
+        }
+        try await settle(model) { model.draft?.isChecked == true }
+        // Leaving the sketch without finishing keeps the draft as it was.
+        model.editSketch(of: bolts.id)
+        try await settle(model) { model.session != nil }
+        model.edit { try $0.setValue(3, of: $0.sketch.constraints.first { $0.kind == .diameter }!.id) }
+        model.cancelSketch()
+        XCTAssertEqual(model.draft?.feature.sketch.constraints.first { $0.kind == .diameter }?.value, 7)
+        model.cancelDraft()
+        XCTAssertEqual(model.document, document)
+        XCTAssertTrue(model.isIdle)
+    }
+
+    /// Many quick changes end with the last one, and cancelling ends them all.
+    func testRapidChangesSettleOnTheLast() async throws {
+        let (model, _, document, volume) = try await openFlange()
+        let boss = document.features[1]
+        model.editFeature(boss.id)
+        for step in 0..<12 {
+            // Every other version is impossible.
+            model.changeDraft { $0.reversed = step % 2 == 0; $0.distance = step % 2 == 0 ? 5 : 10 + Double(step) }
+        }
+        try await settle(model) { model.draft?.isChecked == true && !model.isBusy }
+        XCTAssertNil(model.draft?.failure)
+        XCTAssertEqual(model.draft?.feature.distance, 21)
+        let area = Double.pi * (18 * 18 - 10 * 10)
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume + 3 * area, accuracy: 0.05)
+        model.changeDraft { $0.distance = 40 }
+        model.cancelDraft()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(model.isIdle)
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+    }
+
+    func testABadDraftCannotBeAcceptedAndCancelRestores() async throws {
+        let (model, url, document, volume) = try await openFlange()
         model.editFeature(document.features[1].id)
         // The boss would vanish inside the plate.
         model.changeDraft { $0.reversed = true; $0.distance = 5 }
@@ -267,6 +399,6 @@ final class EditorTests: XCTestCase {
         model.cancelDraft()
         try await settle(model) { model.isIdle }
         XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
-        XCTAssertEqual(try library.load(url), document)
+        XCTAssertEqual(try library.load(url).document, document)
     }
 }

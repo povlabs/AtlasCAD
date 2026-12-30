@@ -27,13 +27,18 @@ struct Sketch: Codable, Equatable, Sendable {
     }
 
     /// Every point that can be snapped to or selected, the origin first.
-    var points: [PointRef] {
-        [.origin] + entities.flatMap { entity -> [PointRef] in
+    var points: [(ref: PointRef, position: SIMD2<Double>)] {
+        var all = [(ref: PointRef.origin, position: SIMD2<Double>.zero)]
+        for entity in entities {
             switch entity.shape {
-            case .line: return [PointRef(entity: entity.id, role: .start), PointRef(entity: entity.id, role: .end)]
-            case .circle: return [PointRef(entity: entity.id, role: .center)]
+            case .line(let start, let end):
+                all.append((PointRef(entity: entity.id, role: .start), start))
+                all.append((PointRef(entity: entity.id, role: .end), end))
+            case .circle(let center, _):
+                all.append((PointRef(entity: entity.id, role: .center), center))
             }
         }
+        return all
     }
 
     mutating func remove(_ ids: Set<UInt32>) {
@@ -44,7 +49,7 @@ struct Sketch: Codable, Equatable, Sendable {
     var isConsistent: Bool {
         let entityIDs = entities.map(\.id), constraintIDs = constraints.map(\.id)
         let all = entityIDs + constraintIDs
-        return Set(all).count == all.count && all.allSatisfy { $0 > 0 && $0 < nextID }
+        return Set(all).count == all.count && nextID <= .max / 2 && all.allSatisfy { $0 > 0 && $0 < nextID }
             && constraints.allSatisfy { rule in
                 [rule.a, rule.b].allSatisfy { $0.entity == 0 || entityIDs.contains($0.entity) }
             }

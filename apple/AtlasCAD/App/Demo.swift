@@ -14,7 +14,8 @@ struct Demo {
     func write(to library: PartLibrary) throws -> URL {
         let document = try Self.flange()
         let url = library.folder.appendingPathComponent("Demo").appendingPathExtension(PartLibrary.fileExtension)
-        try library.save(document, to: url)
+        try? library.delete(url)
+        try library.save(document, to: url, replacing: nil)
         return url
     }
 

@@ -62,7 +62,8 @@ struct PartDocument: Codable, Equatable, Sendable {
 
     private var isConsistent: Bool {
         let ids = features.map(\.id)
-        return units == "mm" && Set(ids).count == ids.count
+        // Half the range is far beyond real use and keeps `makeID` from overflowing.
+        return units == "mm" && Set(ids).count == ids.count && nextID <= .max / 2
             && ids.allSatisfy { $0 > 0 && $0 < nextID }
             && features.allSatisfy { $0.sketch.isConsistent }
     }

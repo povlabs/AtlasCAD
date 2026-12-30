@@ -73,12 +73,27 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         addGestures()
     }
 
-    /// Shows a part, or an empty scene. If this throws, the previous one stays.
-    /// The view stays put unless this is the first part shown.
+    /// A mesh with its GPU copy, or an empty scene. Nil mesh means no solid.
+    struct Prepared {
+        let mesh: MeshSnapshot?
+        fileprivate let scene: MeshRenderer.Scene?
+        static let empty = Prepared(mesh: nil, scene: nil)
+    }
+
+    /// The part of showing a mesh that can fail. Changes nothing on screen.
+    func prepare(_ mesh: MeshSnapshot?) throws -> Prepared {
+        Prepared(mesh: mesh, scene: try mesh.map { try renderer.makeScene($0) })
+    }
+
     func show(_ mesh: MeshSnapshot?) throws {
-        let next = try mesh.map { try renderer.makeScene($0) }
+        display(try prepare(mesh))
+    }
+
+    /// The view stays put unless this is the first part shown.
+    func display(_ prepared: Prepared) {
+        let mesh = prepared.mesh
         let first = self.mesh == nil
-        scene = next
+        scene = prepared.scene
         self.mesh = mesh
         highlighted = 0
         update { camera in

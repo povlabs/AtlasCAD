@@ -44,14 +44,30 @@ struct PartLibrary {
         throw CocoaError(.fileWriteFileExists)
     }
 
-    func load(_ url: URL) throws -> PartDocument {
-        try PartDocument(decoding: Data(contentsOf: url))
+    func load(_ url: URL) throws -> (document: PartDocument, data: Data) {
+        let data = try Data(contentsOf: url)
+        return (try PartDocument(decoding: data), data)
     }
 
     /// Replaces the whole file in one step, so a crash leaves the old or the new
-    /// version and never a mix.
-    func save(_ document: PartDocument, to url: URL) throws {
-        try document.encoded().write(to: url, options: .atomic)
+    /// version and never a mix. `known` is what the caller last read or wrote. If
+    /// the file holds something else by now, it is left alone. A deleted file is
+    /// written again. Returns the new content.
+    @discardableResult
+    func save(_ document: PartDocument, to url: URL, replacing known: Data?) throws -> Data {
+        if FileManager.default.fileExists(atPath: url.path), try Data(contentsOf: url) != known {
+            throw SaveError.changedOutside
+        }
+        let data = try document.encoded()
+        try data.write(to: url, options: .atomic)
+        return data
+    }
+
+    enum SaveError: LocalizedError {
+        case changedOutside
+        var errorDescription: String? {
+            String(localized: "The file was changed outside AtlasCAD, so nothing was saved. Close the part and open it again.")
+        }
     }
 
     func rename(_ url: URL, to name: String) throws -> URL {

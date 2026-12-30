@@ -98,8 +98,8 @@ final class SketchOverlay: UIView {
         for shape in display.preview {
             stroke(outline(shape, display.frame), chosen, 2.5, context)
         }
-        for ref in sketch.points {
-            guard let position = sketch.position(ref), let at = point(display.frame.world(position)) else { continue }
+        for (ref, position) in sketch.points {
+            guard let at = point(display.frame.world(position)) else { continue }
             let selected = display.selection.contains(ref)
             dot(at, selected ? 6 : 3.5, selected ? chosen : ref == .origin ? .darkGray : ink, context)
         }

@@ -161,7 +161,7 @@ struct SketchSession {
             .min { $0.1 < $1.1 }
         if let point = near.point {
             // Joined points: prefer one that belongs to a curve over the origin.
-            let same = sketch.points.last { sketch.position($0) == near.position } ?? point
+            let same = sketch.points.last { $0.position == near.position }?.ref ?? point
             guard let curve, simd_distance(near.position, p) > reach / 2 else { return same }
             return .curve(curve.0)
         }
@@ -173,8 +173,8 @@ struct SketchSession {
         offers = []
         if tool == .select {
             guard let hit = hit(p, reach: reach), hit != .origin else { return }
-            let point = hit.isPoint ? hit : sketch.points.filter { $0.entity == hit.entity }
-                .min { distance($0, p) < distance($1, p) }
+            let point = hit.isPoint ? hit : sketch.points.filter { $0.ref.entity == hit.entity }
+                .min { simd_distance($0.position, p) < simd_distance($1.position, p) }?.ref
             if let point { touch = .moving(point, before: sketch) }
         } else {
             let start = sketch.snap(p, reach: reach, grid: grid)
@@ -183,15 +183,12 @@ struct SketchSession {
         }
     }
 
-    private func distance(_ ref: PointRef, _ p: SIMD2<Double>) -> Double {
-        sketch.position(ref).map { simd_distance($0, p) } ?? .infinity
-    }
-
     mutating func move(_ p: SIMD2<Double>, reach: Double, grid: Double) {
         switch touch {
         case .moving(let point, _):
             // A position the constraints refuse simply does not follow the finger.
-            if let result = try? SketchSolver.solve(sketch, drag: (point, p)) { solved = result }
+            // Freedom cannot change while only positions do.
+            if let result = try? SketchSolver.solve(sketch, drag: (point, p)) { solved.sketch = result.sketch }
         case .drawing(let start):
             let end = sketch.snap(p, reach: reach, grid: grid)
             snap = end.point == nil ? nil : end.position
@@ -238,7 +235,7 @@ struct SketchSession {
     }
 
     mutating func cancelTouch() {
-        if case .moving(_, let before) = touch, let result = try? SketchSolver.solve(before) { solved = result }
+        if case .moving(_, let before) = touch { solved.sketch = before }
         touch = nil
         preview = []
         snap = nil

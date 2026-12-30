@@ -20,6 +20,10 @@ final class KernelService: Sendable {
         return try await run { try KernelModel.build(document).snapshot() }
     }
 
+    func sketchFrame(of id: UInt32, in document: PartDocument) async throws -> PlaneFrame {
+        try await run { try KernelModel.sketchFrame(of: id, in: document) }
+    }
+
     /// Exports the exact solid, reads the staged file back, then atomically
     /// replaces `target`. A failure leaves an existing file as it was.
     func exportSTEP(_ document: PartDocument, to target: URL) async throws {
