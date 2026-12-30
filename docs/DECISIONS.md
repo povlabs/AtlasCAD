@@ -2,6 +2,10 @@
 
 **2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
 
+## D8 · Codex reviews, Claude develops · approved
+
+On 2026-12-30 the owner said the Codex quota is back, and that Claude stays the main developer while Codex looks for bugs or does other supporting work. Claude keeps planning, writing, committing and coordination from D5. Codex becomes the preferred independent reviewer, which restores review by a second vendor's model. If Codex is unavailable, a separate Claude agent reviews instead, so work never waits for a quota.
+
 ## D7 · Usable releases, starting with 0.1 · approved
 
 On 2026-12-30 the owner installed the Phase 2 app, found only the reference block, and asked first to "take FreeCAD's geometry engine and make an app", then to "draw the roadmap for an app that fully works on the iPad and start building it". This authorizes release 0.1 and the [release plan](ROADMAP.md). It replaces the rule to stop before Phase 3. The remaining Phase 2 device checks stay open and run alongside.

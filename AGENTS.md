@@ -2,7 +2,7 @@
 
 ## Current state
 
-Release 0.1 authorized under D7 in `docs/DECISIONS.md`. D5 moves all agent roles to Claude. Stop before release 0.2. Record device results only when verified.
+Release 0.1 authorized under D7 in `docs/DECISIONS.md`. Claude develops and coordinates, Codex reviews (D5, D8). Stop before release 0.2. Record device results only when verified.
 
 ## Source of truth
 
@@ -34,7 +34,8 @@ Consult these project references as applicable.
 ## Roles
 
 - The human Product Owner decides product direction and approvals.
-- Claude Code, model `claude-opus-5-6`, is PM, architect, engineer and reviewer (D5). No model substitution without owner approval.
+- Claude Code, model `claude-opus-5-6`, is PM, architect and main developer (D5, D8). It writes all software and fixes. No model substitution without owner approval.
+- Codex, via T3 `codex`, hunts for bugs and reviews independently (D8). It reports findings and does not change code unless asked. If it is unavailable, a separate Claude agent reviews.
 - The coordinating thread plans, reviews, commits and updates the docs. Implementation agents work on one assigned task.
 - No agent accepts its own work unreviewed. See the workflow.
 
@@ -44,7 +45,7 @@ Consult these project references as applicable.
 2. The coordinator reads finished work, sends corrections and cancels tasks that are no longer needed.
 3. Use separate worktrees when tasks could conflict.
 4. The implementer verifies its work and reports the diff, tests run and limitations. It makes no unrequested changes.
-5. Before acceptance, someone other than the author reviews the diff for correctness, architecture, performance, security and data integrity, and reruns applicable tests from a clean build. For code the coordinator wrote, that is a separate Claude agent.
+5. Before acceptance, someone other than the author reviews the diff for correctness, architecture, performance, security and data integrity, and reruns applicable tests from a clean build. For code Claude wrote, prefer Codex.
 6. The coordinator updates the docs, commits accepted work and continues within the approved milestone.
 
 ## Approval
