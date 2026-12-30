@@ -159,9 +159,12 @@ final class MeshRenderer {
     }
 
     private func buffer<Element>(_ values: [Element], _ label: String) throws -> MTLBuffer {
-        guard let buffer = device.makeBuffer(
-            bytes: values, length: values.count * MemoryLayout<Element>.stride,
-            options: .storageModeShared) else {
+        let copy = values.withUnsafeBytes { bytes in
+            bytes.baseAddress.flatMap {
+                device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared)
+            }
+        }
+        guard let buffer = copy else {
             throw RenderError.unavailable("not enough graphics memory")
         }
         buffer.label = label

@@ -85,6 +85,7 @@ summary="$(xcrun xcresulttool get test-results summary --path "$result")"
 printf '%s\n' "$summary"
 printf 'Result bundle: %s\n' "$result"
 [ "$status" = 0 ] || die "tests failed (xcodebuild exit $status)"
-# xcodebuild also succeeds when a bundle holds no tests.
-passed="$(printf '%s\n' "$summary" | sed -n 's/.*"passedTests"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
+# xcodebuild also succeeds when a bundle holds no tests. The summary counts per
+# device and in total, so only the first match is read.
+passed="$(printf '%s\n' "$summary" | sed -n 's/.*"passedTests"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | sed -n 1p)"
 [ "${passed:-0}" -gt 0 ] || die 'no test passed; an empty run is not a pass'

@@ -97,7 +97,21 @@ jobs:
             /^-- / { ok = ($2 == "iOS" && $3 == want) }
             ok && /iPad/' | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -n 1)"
           xcrun simctl list devices available | grep "$udid"
+          echo "udid=$udid" >>"$GITHUB_OUTPUT"
           bash tools/apple/test-app.sh simulator "$udid"
+
+      - name: Screenshot of the running app
+        if: ${{ !cancelled() && steps.tests.outputs.udid != '' }}
+        timeout-minutes: 5
+        env:
+          UDID: ${{ steps.tests.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/apple/DerivedData-simulator/Build/Products/Debug-iphonesimulator/AtlasCAD.app
+          xcrun simctl launch "$UDID" org.atlascad.proof
+          sleep 8
+          mkdir -p build/apple/results
+          xcrun simctl io "$UDID" screenshot build/apple/results/simulator.png
 
       - name: Upload the test results
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}

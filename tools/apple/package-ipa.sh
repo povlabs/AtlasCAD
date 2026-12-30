@@ -21,7 +21,8 @@ app="$OUT/DerivedData-ipa/Build/Products/Release-iphoneos/AtlasCAD.app"
 xcrun otool -l "$app/AtlasCAD" | grep -Eq 'platform (2|IOS)$' || die 'the app is not an iOS device build'
 [ -s "$app/default.metallib" ] || die 'the app has no compiled shaders'
 for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
-  [ "$(plutil -extract "$key" raw -o - "$app/Info.plist")" = true ] || die "Info.plist lacks $key"
+  [ "$(plutil -extract "$key" raw -o - "$app/Info.plist")" = true ] \
+    || { plutil -p "$app/Info.plist" >&2; die "Info.plist lacks $key"; }
 done
 
 stage="$(mktemp -d "$OUT/.ipa.XXXXXX")"
