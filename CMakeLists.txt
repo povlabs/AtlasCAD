@@ -57,9 +57,12 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-add_library(atlas_core STATIC src/fixture.cpp src/mesh.cpp)
+add_library(atlas_core STATIC src/fixture.cpp src/mesh.cpp src/step.cpp)
 target_include_directories(atlas_core PUBLIC src)
 target_link_libraries(atlas_core PUBLIC atlas_occt)
+
+add_executable(atlas_proof src/main.cpp)
+target_link_libraries(atlas_proof PRIVATE atlas_core)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -67,15 +70,16 @@ if(BUILD_TESTING)
   target_link_libraries(atlas_smoke PRIVATE atlas_occt)
   add_test(NAME occt_smoke COMMAND atlas_smoke)
 
-  foreach(check IN ITEMS fixture mesh)
+  foreach(check IN ITEMS fixture mesh step)
     add_executable(atlas_${check}_test tests/${check}.cpp)
     target_link_libraries(atlas_${check}_test PRIVATE atlas_core)
   endforeach()
   add_test(NAME fixture COMMAND atlas_fixture_test)
   add_test(NAME mesh COMMAND atlas_mesh_test)
-  set_tests_properties(occt_smoke fixture mesh PROPERTIES TIMEOUT 60)
+  add_test(NAME step COMMAND atlas_step_test "${CMAKE_CURRENT_BINARY_DIR}")
+  set_tests_properties(occt_smoke fixture mesh step PROPERTIES TIMEOUT 60)
   if(WIN32)
-    set_property(TEST occt_smoke fixture mesh PROPERTY
+    set_property(TEST occt_smoke fixture mesh step PROPERTY
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
   endif()
 endif()

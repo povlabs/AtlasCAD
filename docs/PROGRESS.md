@@ -21,6 +21,10 @@ The first standalone link lacked TKGeomBase for GProp. The first run failed when
 
 Passed in both configurations. Seven face buffers contain 170 vertices and 160 triangles. The off-origin point reflection initially failed in the test's inverse transform. Codex reproduced the [kernel defect](KNOWN_ISSUES.md) separately, Claude corrected the test oracle and Codex reran all six placements. Winding, normals, chord error, seam closure, revision IDs and post-mesh B-Rep checks passed.
 
+### P1.4 · STEP exchange
+
+Passed in both configurations. The STEP artifact is 18,977 bytes. Codex inspected the AP214 exchange structure, millimetre unit, solid entity and cylindrical surface. The exporter writes to a sibling file, starts a fresh reader for all exact checks and then replaces the destination. The adapter rejects malformed, truncated, oversized, multiple-root and non-mm inputs. After review Claude reduced the read buffer to file size plus one byte, retaining the 8 MiB limit. Codex rebuilt and retested.
+
 ## 2026-12-30 · Phase 0 feasibility review
 
 **Historical status** Research completed before the [owner decision](DECISIONS.md). These observations predate the Phase 1 builds.
