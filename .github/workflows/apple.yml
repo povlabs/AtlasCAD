@@ -49,8 +49,12 @@ jobs:
             build/apple/iphoneos*
             build/apple/iphonesimulator*
           key: occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-full
+          # The last key reuses objects built by an earlier version of the script.
+          # CMake rebuilds what changed options affect. Delete the caches to
+          # force a clean build.
           restore-keys: |
             occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-
+            occt-${{ steps.env.outputs.xcode }}-
 
       - name: Build AtlasCADCore.xcframework
         id: core

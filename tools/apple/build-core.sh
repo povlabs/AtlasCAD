@@ -161,7 +161,7 @@ build_platform() {  # SDK name, platform number, platform name, target triple
   expected="$(printf '%s\n' $TOOLKITS | LC_ALL=C sort)"
   [ "$found" = "$expected" ] || die "unexpected OCCT toolkits for $sdk:
 $(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$found") || true)"
-  inc="$occt/inc"
+  inc="$occt/include/opencascade"  # "inc" only on Windows
   [ -f "$inc/Standard_Version.hxx" ] || die "no OCCT headers in $inc"
 
   step "Building the AtlasCAD core for $sdk"
