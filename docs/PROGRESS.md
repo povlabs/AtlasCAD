@@ -19,6 +19,16 @@ The C consumer covers normals, winding, index bounds, buffer capacities, a STEP 
 
 Written and reviewed, **not accepted**. Nothing has run on macOS. On Windows, both scripts parse, their pin and SHA-256 match `build-occt.ps1`, their toolkit list matches the 23 DLLs of the Windows build, and OCCT's CMake selects UIKit and disables desktop OpenGL for iOS. The author also ran the scripts against stubbed Apple tools, including failure paths. Acceptance needs the real XCFramework, an Xcode build and the simulator tests. See the [Apple guide](APPLE_SETUP.md).
 
+### P2.3 · Native viewport
+
+Written and reviewed, **not accepted**. No Swift or Metal code has been compiled, and none of the 24 XCTests has run. The app reopens the saved STEP file or builds the block, draws it with Metal, supports orbit, pan, zoom and reset, replaces the saved file only after the staged copy passes every exact check, and records a 30 second orbit.
+
+The coordinating thread read all sources and made two corrections: the Info.plist keys that expose the STEP file in the Files app, and static references in the renderer's initializer that might not have compiled. Another agent still has to review those two. As a separate check it ported the camera, outline and shader formulas to a throwaway C++ rasteriser fed by the real bridge. The default view showed the three expected faces and the bore wall. From straight above, the bore showed the background. Outlines measured 422.752 mm against 360 + 20π = 422.832 mm, the difference being the chords of the rims. This checks the formulas and winding, not the Swift or Metal code.
+
+### Open gate
+
+P2.2, P2.3 and P2.4 now wait for macOS with Xcode 16 or later, and P2.4 also for a signed run on a physical iPad. No Windows work can close them.
+
 ## 2026-12-30 · Phase 1 portable proof
 
 D1 authorized P1.1–P1.6. Claude wrote the build helper, initial CMake target, smoke test, geometry and mesh code, STEP adapter, proof executable, export driver, tests and verification helper via T3. Codex integrated the targets, reviewed the implementation and reran validation. Work on disjoint source files overlapped kernel compilation.
