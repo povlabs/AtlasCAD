@@ -97,20 +97,27 @@ final class EditorModel: ObservableObject {
             notice = Notice(text: error.localizedDescription, isError: true)
             return
         }
+        let number = reserveBuild()
         await attempt {
-            guard let prepared = try await self.build(self.document) else { return }
+            guard let prepared = try await self.build(self.document, number) else { return }
             self.committed = prepared
             self.viewport?.display(prepared)
         }
         viewport?.resetCamera()
     }
 
-    /// Rebuilds a document without showing it. Nil if a newer build or a
-    /// cancellation has made the result pointless, even if it failed.
-    private func build(_ next: PartDocument) async throws -> ViewportController.Prepared? {
+    /// Makes every earlier build pointless, at once. A build is reserved when it
+    /// is asked for, not when its task starts, so a cancellation in between wins.
+    private func reserveBuild() -> Int {
         buildNumber += 1
-        let number = buildNumber
         isBusy = true
+        return buildNumber
+    }
+
+    /// Rebuilds a document without showing it. Nil if the result has become
+    /// pointless, even if it failed.
+    private func build(_ next: PartDocument, _ number: Int) async throws -> ViewportController.Prepared? {
+        guard number == buildNumber else { return nil }
         defer { if number == buildNumber { isBusy = false } }
         do {
             let mesh = try await kernel.build(next)
@@ -122,7 +129,7 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    /// Drops any preview, running or shown.
+    /// Drops any preview, waiting, running or shown.
     private func showCommitted() {
         buildNumber += 1
         isBusy = false
@@ -130,32 +137,35 @@ final class EditorModel: ObservableObject {
         selectedFace = 0
     }
 
-    /// Moves to another version of the document. `history` updates the undo and
-    /// redo lists and runs only on success.
-    @discardableResult
-    private func commit(_ next: PartDocument, history: () -> Void) async -> Bool {
-        guard next != document else { return true }
+    /// Moves to another version of the document. `accepted` updates undo and redo
+    /// and runs only on success. Nothing else can start until this has ended.
+    private func commit(_ next: PartDocument, accepted: @escaping () -> Void) {
+        guard !isCommitting else { return }
+        guard next != document else { accepted(); return }
         isCommitting = true
-        defer { isCommitting = false }
-        var isDone = false
-        await attempt {
-            guard let prepared = try await self.build(next) else { return }
-            self.savedData = try self.library.save(next, to: self.url, replacing: self.savedData)
-            history()
-            self.document = next
-            self.committed = prepared
-            self.viewport?.display(prepared)
-            self.selectedFace = 0
-            isDone = true
+        let number = reserveBuild()
+        Task {
+            defer { isCommitting = false }
+            await attempt {
+                guard let prepared = try await self.build(next, number) else { return }
+                self.savedData = try self.library.save(next, to: self.url, replacing: self.savedData)
+                accepted()
+                self.document = next
+                self.committed = prepared
+                self.viewport?.display(prepared)
+                self.selectedFace = 0
+            }
         }
-        return isDone
     }
 
-    private func commitEdit(_ next: PartDocument) async -> Bool {
+    private func commitEdit(_ next: PartDocument, accepted: @escaping () -> Void = {}) {
         let earlier = document
-        return await commit(next) {
-            self.undoStack.append(earlier)
-            self.redoStack = []
+        commit(next) {
+            if next != earlier {
+                self.undoStack.append(earlier)
+                self.redoStack = []
+            }
+            accepted()
         }
     }
 
@@ -183,11 +193,9 @@ final class EditorModel: ObservableObject {
         if session != nil { session?.undo(); return }
         guard isIdle, let earlier = undoStack.last else { return }
         let current = document
-        Task {
-            await commit(earlier) {
-                self.undoStack.removeLast()
-                self.redoStack.append(current)
-            }
+        commit(earlier) {
+            self.undoStack.removeLast()
+            self.redoStack.append(current)
         }
     }
 
@@ -196,11 +204,9 @@ final class EditorModel: ObservableObject {
         if session != nil { session?.redo(); return }
         guard isIdle, let later = redoStack.last else { return }
         let current = document
-        Task {
-            await commit(later) {
-                self.redoStack.removeLast()
-                self.undoStack.append(current)
-            }
+        commit(later) {
+            self.redoStack.removeLast()
+            self.undoStack.append(current)
         }
     }
 
@@ -417,9 +423,10 @@ final class EditorModel: ObservableObject {
         draft?.isChecked = false
         var next = document
         next.put(feature)
+        let number = reserveBuild()
         Task {
             do {
-                guard let prepared = try await build(next) else { return }
+                guard let prepared = try await build(next, number) else { return }
                 viewport?.display(prepared)
                 selectedFace = 0
                 draft?.failure = nil
@@ -437,9 +444,7 @@ final class EditorModel: ObservableObject {
         var next = document
         if draft.isNew { _ = next.makeID() }
         next.put(draft.feature)
-        Task {
-            if await commitEdit(next) { self.draft = nil }
-        }
+        commitEdit(next) { self.draft = nil }
     }
 
     func cancelDraft() {
@@ -454,7 +459,7 @@ final class EditorModel: ObservableObject {
         showCommitted()
         var next = document
         next.features.removeAll { $0.id == id }
-        Task { await commitEdit(next) }
+        commitEdit(next)
     }
 
     // MARK: Export and measurement

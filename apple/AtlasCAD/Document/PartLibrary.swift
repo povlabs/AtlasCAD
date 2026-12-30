@@ -52,14 +52,24 @@ struct PartLibrary {
     /// Replaces the whole file in one step, so a crash leaves the old or the new
     /// version and never a mix. `known` is what the caller last read or wrote. If
     /// the file holds something else by now, it is left alone. A deleted file is
-    /// written again. Returns the new content.
+    /// written again. Checking and writing are one coordinated access, so other
+    /// apps that coordinate, such as Files, cannot get in between. Returns the
+    /// new content.
     @discardableResult
     func save(_ document: PartDocument, to url: URL, replacing known: Data?) throws -> Data {
-        if FileManager.default.fileExists(atPath: url.path), try Data(contentsOf: url) != known {
-            throw SaveError.changedOutside
-        }
         let data = try document.encoded()
-        try data.write(to: url, options: .atomic)
+        var refused: NSError?
+        var outcome = Result<Void, Error>.success(())
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &refused) { url in
+            outcome = Result {
+                if FileManager.default.fileExists(atPath: url.path), try Data(contentsOf: url) != known {
+                    throw SaveError.changedOutside
+                }
+                try data.write(to: url, options: .atomic)
+            }
+        }
+        if let refused { throw refused }
+        try outcome.get()
         return data
     }
 

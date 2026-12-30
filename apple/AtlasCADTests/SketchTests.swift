@@ -150,6 +150,20 @@ final class DocumentTests: XCTestCase {
         }
     }
 
+    /// Whatever can be saved can be opened again.
+    func testNothingUnreadableIsEverWritten() throws {
+        let url = try library.create(named: "Part")
+        let start = try library.load(url).data
+        let last = Data(String(decoding: start, as: UTF8.self)
+            .replacingOccurrences(of: "\"nextID\" : 1", with: "\"nextID\" : \(UInt32.max / 2)").utf8)
+        try last.write(to: url)
+        var document = try library.load(url).document
+        _ = document.makeID()
+        XCTAssertThrowsError(try library.save(document, to: url, replacing: last))
+        XCTAssertEqual(try Data(contentsOf: url), last)
+        XCTAssertNoThrow(try library.load(url))
+    }
+
     func testNamesNeverCollide() throws {
         let first = try library.create(named: "Part"), second = try library.create(named: "Part")
         XCTAssertNotEqual(first, second)
@@ -386,6 +400,22 @@ final class EditorTests: XCTestCase {
         XCTAssertTrue(model.isIdle)
         XCTAssertNil(model.notice)
         XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+
+        // Accepting and undoing twice in the same moment count once.
+        model.editFeature(boss.id)
+        model.changeDraft { $0.distance = 25 }
+        try await settle(model) { model.draft?.isChecked == true && !model.isBusy }
+        model.acceptDraft()
+        model.acceptDraft()
+        model.cancelDraft()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document.feature(boss.id)?.distance, 25)
+        model.undo()
+        model.undo()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document, document)
+        XCTAssertFalse(model.canUndo)
+        XCTAssertTrue(model.canRedo)
     }
 
     func testABadDraftCannotBeAcceptedAndCancelRestores() async throws {

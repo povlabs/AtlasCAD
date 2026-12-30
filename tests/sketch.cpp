@@ -210,6 +210,31 @@ void testSingularStarts() {
         }
     }
 
+    // Several repeats at once, and several consequences at once, at every size.
+    for (const double size : {2000.0, 100.0, 1.0, 0.05}) {
+        const SketchSolution twice = solveSketch(
+            {line(1, 0, 0, size, 0)}, {{1, ConstraintKind::Distance, whole(1), whole(1), size},
+                                       {2, ConstraintKind::DistanceX, start(1), end(1), size},
+                                       {3, ConstraintKind::Distance, whole(1), whole(1), size},
+                                       {4, ConstraintKind::DistanceX, start(1), end(1), size}});
+        CHECK(twice.degreesOfFreedom == 2);
+        CHECK(twice.redundant == (std::vector<std::uint32_t>{4, 3}));
+
+        Rectangle r;
+        for (Entity& e : r.entities) {
+            for (double& number : e.v) number *= size / 40;
+        }
+        r.constraints.push_back({9, ConstraintKind::Distance, whole(1), whole(1), size});
+        r.constraints.push_back({10, ConstraintKind::Distance, whole(2), whole(2), size});
+        CHECK(solveSketch(r.entities, r.constraints).degreesOfFreedom == 2);
+        r.constraints.push_back({11, ConstraintKind::Equal, whole(1), whole(2), 0});
+        r.constraints.push_back({12, ConstraintKind::Parallel, whole(1), whole(3), 0});
+        r.constraints.push_back({13, ConstraintKind::Distance, whole(3), whole(3), size});
+        const SketchSolution square = solveSketch(r.entities, r.constraints);
+        CHECK(square.degreesOfFreedom == 2);
+        CHECK(square.redundant == (std::vector<std::uint32_t>{13, 12, 11}));
+    }
+
     // Long lines are held to the same distance as short ones.
     const SketchSolution parallel = solveSketch({line(1, 0, 0, 2000, 0), line(2, 0, 5, 2000, 5.0001)},
                                                 {{1, ConstraintKind::Parallel, whole(1), whole(2), 0}});

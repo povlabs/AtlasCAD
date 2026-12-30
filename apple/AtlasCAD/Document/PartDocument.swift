@@ -40,7 +40,9 @@ struct PartDocument: Codable, Equatable, Sendable {
         }
     }
 
+    /// Refuses to write what `init(decoding:)` would refuse to read.
     func encoded() throws -> Data {
+        guard isConsistent else { throw ReadError.damaged }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(self)

@@ -437,48 +437,50 @@ bool isImplied(const SketchConstraint& dropped, const std::vector<SketchConstrai
 //
 // The solver compares equations at this exact geometry, where different ones can
 // look alike: a level line has the same slope for its length and its width. So
-// every suspect is tested by dropping it, newest first, and what remains of the
-// apparent surplus after that is not real freedom.
+// every suspect is tested by dropping it, newest first. Each one found implied
+// is left out and the rest is judged again, until the suspects that remain are
+// all needed. Their apparent surplus is then not real freedom.
 void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& constraints) {
     const int unknowns = parameters(solution.entities);
-    if (constraints.empty()) {
-        solution.degreesOfFreedom = unknowns;
-        return;
-    }
-    std::set<std::uint32_t> suspects;
-    int freedom = 0;
-    {
-        Problem problem(solution.entities, constraints, std::nullopt);
-        GCS::VEC_I tags;
-        problem.system().getRedundant(tags);
-        for (const std::uint32_t id : idsOf(tags, constraints)) suspects.insert(id);
-        freedom = problem.system().dofsNumber();
-    }
-    solution.degreesOfFreedom = freedom;
-    if (suspects.empty()) {
-        return;
-    }
-    suspects.insert(constraints.back().id);
-
-    int equations = 0;
-    for (const SketchConstraint& c : constraints) equations += c.kind == ConstraintKind::Coincident ? 2 : 1;
-    int surplus = freedom - unknowns + equations;
-    int unexplained = 0;
     std::vector<SketchConstraint> kept = constraints;
-    for (auto it = constraints.rbegin(); it != constraints.rend(); ++it) {
-        if (suspects.count(it->id) == 0) continue;
-        std::vector<SketchConstraint> others;
-        std::copy_if(kept.begin(), kept.end(), std::back_inserter(others),
-                     [&](const SketchConstraint& c) { return c.id != it->id; });
-        if (isImplied(*it, others, solution.entities)) {
-            solution.redundant.push_back(it->id);
-            surplus -= it->kind == ConstraintKind::Coincident ? 2 : 1;
-            kept = others;
-        } else {
-            ++unexplained;
+    while (!kept.empty()) {
+        std::set<std::uint32_t> suspects;
+        int freedom = 0;
+        {
+            Problem problem(solution.entities, kept, std::nullopt);
+            GCS::VEC_I tags;
+            problem.system().getRedundant(tags);
+            for (const std::uint32_t id : idsOf(tags, kept)) suspects.insert(id);
+            freedom = problem.system().dofsNumber();
+        }
+        solution.degreesOfFreedom = freedom;
+        if (suspects.empty()) {
+            return;
+        }
+        // The solver may blame the older of two equal constraints.
+        const int blamed = static_cast<int>(suspects.size());
+        suspects.insert(kept.back().id);
+
+        bool changed = false;
+        for (std::size_t i = kept.size(); i-- > 0 && !changed;) {
+            if (suspects.count(kept[i].id) == 0) continue;
+            std::vector<SketchConstraint> others = kept;
+            others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
+            if (isImplied(kept[i], others, solution.entities)) {
+                solution.redundant.push_back(kept[i].id);
+                kept = std::move(others);
+                changed = true;
+            }
+        }
+        if (!changed) {
+            int equations = 0;
+            for (const SketchConstraint& c : kept) equations += c.kind == ConstraintKind::Coincident ? 2 : 1;
+            const int surplus = std::max(0, freedom - unknowns + equations);
+            solution.degreesOfFreedom = std::max(0, freedom - std::min(blamed, surplus));
+            return;
         }
     }
-    solution.degreesOfFreedom = std::max(0, freedom - std::clamp(unexplained, 0, std::max(surplus, 0)));
+    solution.degreesOfFreedom = unknowns;
 }
 
 // One group of entities that constraints connect, directly or not.
