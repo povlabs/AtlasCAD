@@ -1,0 +1,4 @@
+module AtlasCADCore {
+    header "AtlasCAD.h"
+    export *
+}

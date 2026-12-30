@@ -1,0 +1,448 @@
+/* C consumer of the guarded interface. Runs in its own scratch directory. */
+
+#include "AtlasCAD.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+/* "stage-", c cedilla, dotless i, a CJK character and an emoji. */
+#define STAGED "stage-\xC3\xA7\xC4\xB1\xE5\xAD\x97\xF0\x9F\x94\xA9.step"
+#define BROKEN "broken.step"
+#define FOREIGN "foreign.step"
+#define PI 3.14159265358979323846
+
+static int failures = 0;
+
+#define CHECK(condition) check((condition) != 0, #condition, __LINE__)
+
+static void check(int passed, const char *what, int line)
+{
+    if (!passed) {
+        fprintf(stderr, "FAIL line %d: %s\n", line, what);
+        ++failures;
+    }
+}
+
+/* Paths here are UTF-8, which the Windows C runtime does not take directly. */
+static FILE *open_utf8(const char *path, const char *mode)
+{
+#ifdef _WIN32
+    wchar_t wide_path[128];
+    wchar_t wide_mode[8];
+    FILE *file = NULL;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide_path, 128)
+        || !MultiByteToWideChar(CP_UTF8, 0, mode, -1, wide_mode, 8)
+        || _wfopen_s(&file, wide_path, wide_mode) != 0) {
+        return NULL;
+    }
+    return file;
+#else
+    return fopen(path, mode);
+#endif
+}
+
+static void remove_utf8(const char *path)
+{
+#ifdef _WIN32
+    wchar_t wide[128];
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, 128)) {
+        _wremove(wide);
+    }
+#else
+    remove(path);
+#endif
+}
+
+static int file_exists(const char *path)
+{
+    FILE *file = open_utf8(path, "rb");
+    if (file != NULL) {
+        fclose(file);
+    }
+    return file != NULL;
+}
+
+/* Returns a NUL-terminated copy to free, or NULL. */
+static char *read_file(const char *path, size_t *size)
+{
+    const size_t limit = 1024 * 1024;
+    FILE *file = open_utf8(path, "rb");
+    char *text;
+    if (file == NULL) {
+        return NULL;
+    }
+    text = malloc(limit + 1);
+    if (text != NULL) {
+        *size = fread(text, 1, limit, file);
+        text[*size] = '\0';
+    }
+    fclose(file);
+    return text;
+}
+
+static void write_file(const char *path, const char *text, size_t size)
+{
+    FILE *file = open_utf8(path, "wb");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        CHECK(fwrite(text, 1, size, file) == size);
+        CHECK(fclose(file) == 0);
+    }
+}
+
+typedef struct mesh_copy {
+    atlas_model_info info;
+    double *positions;
+    float *normals;
+    uint32_t *indices;
+    uint32_t *face_ids;
+} mesh_copy;
+
+static void free_mesh(mesh_copy *mesh)
+{
+    free(mesh->positions);
+    free(mesh->normals);
+    free(mesh->indices);
+    free(mesh->face_ids);
+    memset(mesh, 0, sizeof *mesh);
+}
+
+/* Copies the whole mesh and checks that short buffers and the element after the
+ * end stay untouched. */
+static int copy_mesh(const atlas_model *model, mesh_copy *mesh)
+{
+    size_t n, t;
+    memset(mesh, 0, sizeof *mesh);
+    CHECK(atlas_model_get_info(model, &mesh->info) == ATLAS_OK);
+    n = 3 * (size_t)mesh->info.vertex_count;
+    t = (size_t)mesh->info.triangle_count;
+    CHECK(n > 0 && t > 0);
+    if (n == 0 || t == 0) {
+        return 0;
+    }
+    mesh->positions = malloc((n + 1) * sizeof *mesh->positions);
+    mesh->normals = malloc((n + 1) * sizeof *mesh->normals);
+    mesh->indices = malloc((3 * t + 1) * sizeof *mesh->indices);
+    mesh->face_ids = malloc((t + 1) * sizeof *mesh->face_ids);
+    if (!mesh->positions || !mesh->normals || !mesh->indices || !mesh->face_ids) {
+        CHECK(!"allocation");
+        free_mesh(mesh);
+        return 0;
+    }
+
+    mesh->positions[0] = mesh->positions[n] = -7.0;
+    mesh->normals[0] = mesh->normals[n] = -7.0f;
+    mesh->indices[0] = mesh->indices[3 * t] = 0xFFFFFFFFu;
+    mesh->face_ids[0] = mesh->face_ids[t] = 0xFFFFFFFFu;
+    CHECK(atlas_model_copy_positions(model, mesh->positions, n - 1) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_model_copy_normals(model, mesh->normals, n - 1) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_model_copy_indices(model, mesh->indices, 3 * t - 1) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_model_copy_face_ids(model, mesh->face_ids, 0) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(mesh->positions[0] == -7.0 && mesh->normals[0] == -7.0f);
+    CHECK(mesh->indices[0] == 0xFFFFFFFFu && mesh->face_ids[0] == 0xFFFFFFFFu);
+
+    CHECK(atlas_model_copy_positions(model, mesh->positions, n) == ATLAS_OK);
+    CHECK(atlas_model_copy_normals(model, mesh->normals, n + 1) == ATLAS_OK);
+    CHECK(atlas_model_copy_indices(model, mesh->indices, 3 * t) == ATLAS_OK);
+    CHECK(atlas_model_copy_face_ids(model, mesh->face_ids, t + 1) == ATLAS_OK);
+    CHECK(mesh->positions[n] == -7.0 && mesh->normals[n] == -7.0f);
+    CHECK(mesh->indices[3 * t] == 0xFFFFFFFFu && mesh->face_ids[t] == 0xFFFFFFFFu);
+    return 1;
+}
+
+/* Independent analytic checks; uses only copied data. */
+static void check_mesh(const mesh_copy *mesh)
+{
+    const double exact = 24000.0 - 500.0 * PI;
+    const uint32_t vertices = mesh->info.vertex_count;
+    const uint32_t triangles = mesh->info.triangle_count;
+    double low[3] = {1e9, 1e9, 1e9};
+    double high[3] = {-1e9, -1e9, -1e9};
+    double six_volumes = 0.0;
+    uint32_t triangles_of[8] = {0};
+    uint32_t bore_vertices = 0;
+    int bad = 0;
+    uint32_t v, t;
+    int k;
+    uint32_t *owner = calloc(vertices, sizeof *owner);
+    CHECK(owner != NULL);
+    if (owner == NULL) {
+        return;
+    }
+
+    CHECK(fabs(mesh->info.volume_mm3 - exact) <= 1e-6 * exact);
+    CHECK(mesh->info.face_count == 7);
+    CHECK(mesh->info.reserved == 0);
+
+    for (v = 0; v < vertices; ++v) {
+        const double *p = mesh->positions + 3 * (size_t)v;
+        const float *n = mesh->normals + 3 * (size_t)v;
+        const double length = sqrt((double)n[0] * n[0] + (double)n[1] * n[1] + (double)n[2] * n[2]);
+        bad += !(fabs(length - 1.0) <= 1e-6);
+        for (k = 0; k < 3; ++k) {
+            low[k] = fmin(low[k], p[k]);
+            high[k] = fmax(high[k], p[k]);
+        }
+        /* Side normals inside the box outline belong to the bore wall. */
+        if (fabs(n[2]) < 0.5f && p[0] > 1.0 && p[0] < 39.0 && p[1] > 1.0 && p[1] < 29.0) {
+            const double x = p[0] - 20.0, y = p[1] - 15.0;
+            ++bore_vertices;
+            bad += !(fabs(sqrt(x * x + y * y) - 5.0) <= 1e-4);
+            bad += !((x * n[0] + y * n[1]) / 5.0 <= -0.999); /* towards the axis */
+        }
+    }
+    CHECK(bad == 0);
+    CHECK(bore_vertices >= 16);
+    CHECK(fabs(low[0]) <= 1e-4 && fabs(low[1]) <= 1e-4 && fabs(low[2]) <= 1e-4);
+    CHECK(fabs(high[0] - 40.0) <= 1e-4 && fabs(high[1] - 30.0) <= 1e-4
+          && fabs(high[2] - 20.0) <= 1e-4);
+
+    for (t = 0; t < triangles; ++t) {
+        const uint32_t *index = mesh->indices + 3 * (size_t)t;
+        const uint32_t face = mesh->face_ids[t];
+        const double *a, *b, *c;
+        double u[3], w[3], cross[3], area;
+        if (index[0] >= vertices || index[1] >= vertices || index[2] >= vertices
+            || face < 1 || face > 7) {
+            CHECK(!"index or face ID in range");
+            free(owner);
+            return;
+        }
+        ++triangles_of[face];
+        a = mesh->positions + 3 * (size_t)index[0];
+        b = mesh->positions + 3 * (size_t)index[1];
+        c = mesh->positions + 3 * (size_t)index[2];
+        for (k = 0; k < 3; ++k) {
+            u[k] = b[k] - a[k];
+            w[k] = c[k] - a[k];
+        }
+        cross[0] = u[1] * w[2] - u[2] * w[1];
+        cross[1] = u[2] * w[0] - u[0] * w[2];
+        cross[2] = u[0] * w[1] - u[1] * w[0];
+        area = sqrt(cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]);
+        bad += !(area > 1e-12);
+        six_volumes += a[0] * cross[0] + a[1] * cross[1] + a[2] * cross[2];
+        for (k = 0; k < 3; ++k) {
+            const float *n = mesh->normals + 3 * (size_t)index[k];
+            /* Winding agrees with the outward normal at every corner. */
+            bad += !(cross[0] * n[0] + cross[1] * n[1] + cross[2] * n[2] > 0.9 * area);
+            /* Vertices belong to one face only. */
+            bad += owner[index[k]] != 0 && owner[index[k]] != face;
+            owner[index[k]] = face;
+        }
+    }
+    CHECK(bad == 0);
+    for (v = 0; v < vertices; ++v) {
+        bad += owner[v] == 0;
+    }
+    CHECK(bad == 0);
+    for (k = 1; k <= 7; ++k) {
+        CHECK(triangles_of[k] >= 2);
+    }
+    /* A closed, outward mesh; chords make the hole slightly smaller. */
+    CHECK(fabs(six_volumes / 6.0 - exact) <= 2e-3 * exact);
+    free(owner);
+}
+
+static int same_mesh(const mesh_copy *a, const mesh_copy *b)
+{
+    const size_t n = 3 * (size_t)a->info.vertex_count;
+    const size_t t = (size_t)a->info.triangle_count;
+    return memcmp(&a->info, &b->info, sizeof a->info) == 0
+        && memcmp(a->positions, b->positions, n * sizeof *a->positions) == 0
+        && memcmp(a->normals, b->normals, n * sizeof *a->normals) == 0
+        && memcmp(a->indices, b->indices, 3 * t * sizeof *a->indices) == 0
+        && memcmp(a->face_ids, b->face_ids, t * sizeof *a->face_ids) == 0;
+}
+
+/* Opening must fail with the given status and leave the caller's model alone. */
+static void rejects_open(const char *path, atlas_status expected, atlas_model *current)
+{
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "";
+    atlas_model *slot = current;
+    const atlas_status status = atlas_model_open_step(path, &slot, message, sizeof message);
+    printf("open rejected: %d %s\n", (int)status, message);
+    CHECK(status == expected);
+    CHECK(slot == current);
+    CHECK(message[0] != '\0');
+}
+
+static void rejects_export(const atlas_model *model, const char *path, atlas_status expected)
+{
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "";
+    const atlas_status status = atlas_model_export_step(model, path, message, sizeof message);
+    printf("export rejected: %d %s\n", (int)status, message);
+    CHECK(status == expected);
+    CHECK(message[0] != '\0');
+}
+
+static void test_arguments(atlas_model *model)
+{
+    atlas_model_info info;
+    atlas_model_info before;
+    double d = -7.0;
+    float f = -7.0f;
+    uint32_t u = 77;
+    char tiny[5] = {'x', 'x', 'x', 'x', 'x'};
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY];
+
+    memset(&info, 0x5A, sizeof info);
+    before = info;
+    CHECK(atlas_model_get_info(NULL, &info) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(memcmp(&info, &before, sizeof info) == 0);
+    CHECK(atlas_model_get_info(model, NULL) == ATLAS_ERROR_INVALID_ARGUMENT);
+
+    CHECK(atlas_model_copy_positions(NULL, &d, 1) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_copy_normals(NULL, &f, 1) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_copy_indices(NULL, &u, 1) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_copy_face_ids(NULL, &u, 1) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(d == -7.0 && f == -7.0f && u == 77);
+    CHECK(atlas_model_copy_positions(model, NULL, 1000000) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_copy_normals(model, NULL, 1000000) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_copy_indices(model, NULL, 1000000) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_copy_face_ids(model, NULL, 1000000) == ATLAS_ERROR_INVALID_ARGUMENT);
+
+    /* Messages are truncated, terminated and optional. */
+    CHECK(atlas_model_create_drilled_box(NULL, tiny, 4) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(strcmp(tiny, "out") == 0 && tiny[4] == 'x');
+    tiny[0] = 'x';
+    CHECK(atlas_model_create_drilled_box(NULL, tiny, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(tiny[0] == 'x');
+    CHECK(atlas_model_create_drilled_box(NULL, NULL, 100) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_model_open_step(STAGED, NULL, message, sizeof message)
+          == ATLAS_ERROR_INVALID_ARGUMENT);
+
+    rejects_open(NULL, ATLAS_ERROR_INVALID_ARGUMENT, model);
+    rejects_open("", ATLAS_ERROR_INVALID_ARGUMENT, model);
+    rejects_open("bad-\xFF.step", ATLAS_ERROR_INVALID_ARGUMENT, model);
+    rejects_open("cut-\xC3", ATLAS_ERROR_INVALID_ARGUMENT, model);
+    rejects_open("overlong-\xC0\xAF.step", ATLAS_ERROR_INVALID_ARGUMENT, model);
+    rejects_open("surrogate-\xED\xA0\x80.step", ATLAS_ERROR_INVALID_ARGUMENT, model);
+    rejects_export(NULL, "never.step", ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(!file_exists("never.step"));
+    rejects_export(model, NULL, ATLAS_ERROR_INVALID_ARGUMENT);
+    rejects_export(model, "", ATLAS_ERROR_INVALID_ARGUMENT);
+    rejects_export(model, "bad-\xFF.step", ATLAS_ERROR_INVALID_ARGUMENT);
+    rejects_export(model, "no-such-directory/a.step", ATLAS_ERROR_STEP_WRITE);
+    rejects_export(model, ".", ATLAS_ERROR_PATH_EXISTS);
+
+    atlas_model_destroy(NULL);
+}
+
+/* Failed exports leave a file that was already there, and its neighbours, alone. */
+static void test_foreign_file(const atlas_model *model)
+{
+    const char content[] = "not written by AtlasCAD";
+    size_t size = 0;
+    char *kept;
+
+    write_file(FOREIGN, content, sizeof content);
+    rejects_export(model, FOREIGN, ATLAS_ERROR_PATH_EXISTS);
+    rejects_export(model, FOREIGN "/child.step", ATLAS_ERROR_STEP_WRITE);
+    rejects_export(model, "no-such-directory/" FOREIGN, ATLAS_ERROR_STEP_WRITE);
+    rejects_export(model, "./" FOREIGN, ATLAS_ERROR_PATH_EXISTS);
+    kept = read_file(FOREIGN, &size);
+    CHECK(kept != NULL && size == sizeof content && memcmp(kept, content, size) == 0);
+    free(kept);
+    remove_utf8(FOREIGN);
+}
+
+/* Damaged variants of a good file, each refused without losing the model. */
+static void test_bad_files(atlas_model *model, char *text, size_t size)
+{
+    char *at;
+    int patched = 0;
+
+    remove_utf8(BROKEN);
+    rejects_open(BROKEN, ATLAS_ERROR_STEP_READ, model); /* missing */
+    write_file(BROKEN, "", 0);
+    rejects_open(BROKEN, ATLAS_ERROR_STEP_READ, model);
+    write_file(BROKEN, text, size / 2);
+    rejects_open(BROKEN, ATLAS_ERROR_STEP_READ, model);
+
+    /* Well-formed STEP that is no longer the drilled box: move one corner. */
+    for (at = text; (at = strstr(at, "(40.,30.,20.)")) != NULL; ++at) {
+        at[1] = '3';
+        ++patched;
+    }
+    CHECK(patched > 0);
+    write_file(BROKEN, text, size);
+    rejects_open(BROKEN, ATLAS_ERROR_GEOMETRY, model);
+    remove_utf8(BROKEN);
+}
+
+int main(void)
+{
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "stale";
+    atlas_model *model = NULL;
+    atlas_model *reopened = NULL;
+    mesh_copy first, again, second;
+    char *text = NULL;
+    char *kept = NULL;
+    size_t size = 0, kept_size = 0;
+
+    remove_utf8(STAGED);
+    CHECK(atlas_abi_version() == ATLAS_ABI_VERSION);
+
+    CHECK(atlas_model_create_drilled_box(&model, message, sizeof message) == ATLAS_OK);
+    CHECK(model != NULL && message[0] == '\0');
+    if (model == NULL || !copy_mesh(model, &first)) {
+        fprintf(stderr, "cannot continue: %s\n", message);
+        return EXIT_FAILURE;
+    }
+    check_mesh(&first);
+    test_arguments(model);
+    test_foreign_file(model);
+
+    /* Export to a non-ASCII name; a second export must not touch the file. */
+    CHECK(atlas_model_export_step(model, STAGED, message, sizeof message) == ATLAS_OK);
+    text = read_file(STAGED, &size);
+    CHECK(text != NULL && size > 0);
+    rejects_export(model, STAGED, ATLAS_ERROR_PATH_EXISTS);
+    kept = read_file(STAGED, &kept_size);
+    CHECK(text && kept && size == kept_size && memcmp(text, kept, size) == 0);
+    if (text != NULL) {
+        test_bad_files(model, text, size);
+    }
+
+    /* None of those failures changed the model. */
+    if (copy_mesh(model, &again)) {
+        CHECK(same_mesh(&first, &again));
+        free_mesh(&again);
+    }
+
+    /* The reopened model and the copied arrays outlive the original. */
+    CHECK(atlas_model_open_step(STAGED, &reopened, NULL, 0) == ATLAS_OK);
+    atlas_model_destroy(model);
+    remove_utf8(STAGED);
+    check_mesh(&first);
+    if (reopened != NULL && copy_mesh(reopened, &second)) {
+        check_mesh(&second);
+        CHECK(second.info.revision > first.info.revision && first.info.revision > 0);
+        CHECK(second.info.triangle_count == first.info.triangle_count);
+        /* A reopened model is a full model. */
+        CHECK(atlas_model_export_step(reopened, STAGED, message, sizeof message) == ATLAS_OK);
+        printf("volume=%.6f faces=%u vertices=%u triangles=%u\n", second.info.volume_mm3,
+               (unsigned)second.info.face_count, (unsigned)second.info.vertex_count,
+               (unsigned)second.info.triangle_count);
+        free_mesh(&second);
+    }
+    atlas_model_destroy(reopened);
+    remove_utf8(STAGED);
+
+    free_mesh(&first);
+    free(text);
+    free(kept);
+    if (failures != 0) {
+        fprintf(stderr, "%d check(s) failed\n", failures);
+        return EXIT_FAILURE;
+    }
+    puts("bridge: all checks passed");
+    return EXIT_SUCCESS;
+}

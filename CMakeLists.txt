@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(AtlasCAD LANGUAGES CXX)
+project(AtlasCAD LANGUAGES C CXX)
 
 # Phase 1 portable, headless proof. OCCT is consumed from a build tree (or any
 # other layout) through explicit paths; Debug and Release need matching ones:
@@ -61,6 +61,11 @@ add_library(atlas_core STATIC src/fixture.cpp src/mesh.cpp src/step.cpp)
 target_include_directories(atlas_core PUBLIC src)
 target_link_libraries(atlas_core PUBLIC atlas_occt)
 
+# The only boundary applications link against; its public header is pure C.
+add_library(atlas_bridge STATIC bridge/AtlasCAD.cpp)
+target_include_directories(atlas_bridge PUBLIC bridge/include)
+target_link_libraries(atlas_bridge PRIVATE atlas_core)
+
 add_executable(atlas_proof src/main.cpp)
 target_link_libraries(atlas_proof PRIVATE atlas_core)
 
@@ -74,16 +79,26 @@ if(BUILD_TESTING)
     add_executable(atlas_${check}_test tests/${check}.cpp)
     target_link_libraries(atlas_${check}_test PRIVATE atlas_core)
   endforeach()
+  # A real C consumer that sees nothing but the public header.
+  add_executable(atlas_bridge_test tests/bridge.c)
+  target_link_libraries(atlas_bridge_test PRIVATE atlas_bridge)
+  set_target_properties(atlas_bridge_test PROPERTIES
+    C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  # Relative paths inside the test keep it independent of argv encoding.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bridge-test")
+
   add_test(NAME fixture COMMAND atlas_fixture_test)
   add_test(NAME mesh COMMAND atlas_mesh_test)
   add_test(NAME step COMMAND atlas_step_test "${CMAKE_CURRENT_BINARY_DIR}")
   add_test(NAME pipeline COMMAND "${CMAKE_COMMAND}"
     "-DPROGRAM=$<TARGET_FILE:atlas_proof>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline.cmake")
-  set_tests_properties(occt_smoke fixture mesh step PROPERTIES TIMEOUT 60)
+  add_test(NAME bridge COMMAND atlas_bridge_test
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bridge-test")
+  set_tests_properties(occt_smoke fixture mesh step bridge PROPERTIES TIMEOUT 60)
   set_tests_properties(pipeline PROPERTIES TIMEOUT 300)
   if(WIN32)
-    set_property(TEST occt_smoke fixture mesh step pipeline PROPERTY
+    set_property(TEST occt_smoke fixture mesh step pipeline bridge PROPERTY
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
   endif()
 endif()
