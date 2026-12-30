@@ -43,7 +43,12 @@ struct Mesh {
     const FaceMesh* find(FaceId id) const;
 };
 
-// Meshes every face at 0.05 mm linear and 0.35 rad angular deflection.
+struct Deflection {
+    double linear = 0.05;   // mm, absolute
+    double angular = 0.35;  // rad
+};
+
+// Meshes every face within the given deflection.
 // Vertices are not shared between faces.
 //
 // OCCT caches the triangulation on the shape's shared topology, so calls on
@@ -53,6 +58,6 @@ struct Mesh {
 // std::runtime_error for a mesher failure status or a missing, partial or
 // degenerate face mesh. OCCT's Standard_Failure (a std::exception) may also
 // propagate. No partial result is returned.
-Mesh tessellate(const TopoDS_Shape& shape, std::uint64_t revision);
+Mesh tessellate(const TopoDS_Shape& shape, std::uint64_t revision, Deflection deflection = {});
 
 }  // namespace atlas

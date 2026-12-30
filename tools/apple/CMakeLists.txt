@@ -19,11 +19,14 @@ if(NOT atlas_bridge_sources)
   message(FATAL_ERROR "No C++ sources in ${atlas_root}/bridge")
 endif()
 
+include("${atlas_root}/cmake/solver.cmake")
 add_library(atlas_bridge STATIC
   "${atlas_root}/src/fixture.cpp"
   "${atlas_root}/src/mesh.cpp"
   "${atlas_root}/src/step.cpp"
-  ${atlas_bridge_sources})
+  "${atlas_root}/src/part.cpp"
+  ${atlas_bridge_sources}
+  ${ATLAS_SOLVER_OBJECTS})
 target_include_directories(atlas_bridge PRIVATE
   "${atlas_root}/src" "${atlas_root}/bridge" "${atlas_root}/bridge/include")
 target_include_directories(atlas_bridge SYSTEM PRIVATE "${OCCT_INCLUDE_DIR}")

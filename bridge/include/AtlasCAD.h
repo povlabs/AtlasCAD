@@ -2,7 +2,7 @@
 #define ATLASCAD_H
 
 /*
- * AtlasCAD guarded C interface (Phase 2 proof).
+ * AtlasCAD guarded C interface.
  *
  * The only boundary between applications and the C++ geometry core. Pure C99,
  * importable by Swift. No C++ or OCCT type or exception crosses it.
@@ -15,7 +15,8 @@
  *
  * Failure
  *   Calls return ATLAS_OK or an ATLAS_ERROR_* code. On failure no output is
- *   written except the optional error message.
+ *   written except the optional error message and outputs documented as failure
+ *   details.
  *
  * Memory
  *   Data is copied into caller buffers. The library never keeps a caller
@@ -36,7 +37,7 @@ extern "C" {
 #endif
 
 /* Changes whenever this interface changes incompatibly. */
-#define ATLAS_ABI_VERSION 1
+#define ATLAS_ABI_VERSION 2
 
 typedef int32_t atlas_status;
 
@@ -49,6 +50,8 @@ typedef int32_t atlas_status;
 #define ATLAS_ERROR_GEOMETRY 6         /* modelling, exact check or meshing failed */
 #define ATLAS_ERROR_OUT_OF_MEMORY 7
 #define ATLAS_ERROR_INTERNAL 8         /* unexpected failure, contained */
+#define ATLAS_ERROR_CONFLICT 9         /* sketch constraints contradict */
+#define ATLAS_ERROR_UNSOLVED 10        /* no usable sketch geometry found */
 
 /* Capacity that holds any message without needless truncation. */
 #define ATLAS_ERROR_MESSAGE_CAPACITY 512
@@ -76,6 +79,160 @@ uint32_t atlas_abi_version(void);
  * Paths are NUL-terminated UTF-8.
  */
 
+/* --- Sketches ------------------------------------------------------------- */
+
+/* Values are stored in documents: never renumber them. */
+#define ATLAS_ENTITY_LINE 1   /* v = x1 y1 x2 y2 */
+#define ATLAS_ENTITY_CIRCLE 2 /* v = cx cy radius 0 */
+
+typedef struct atlas_sketch_entity {
+    uint32_t id;          /* unique in the sketch; 0 means the sketch origin */
+    int32_t kind;
+    int32_t construction; /* not 0: a guide that is never part of a profile */
+    uint32_t reserved;    /* 0 */
+    double v[4];          /* millimetres in the sketch plane */
+} atlas_sketch_entity;
+
+#define ATLAS_POINT_NONE 0 /* the whole curve; ignored for the origin */
+#define ATLAS_POINT_START 1
+#define ATLAS_POINT_END 2
+#define ATLAS_POINT_CENTER 3
+
+#define ATLAS_CONSTRAINT_COINCIDENT 1    /* points a, b */
+#define ATLAS_CONSTRAINT_HORIZONTAL 2    /* line a (b repeats a), or points a, b */
+#define ATLAS_CONSTRAINT_VERTICAL 3      /* as above */
+#define ATLAS_CONSTRAINT_PARALLEL 4      /* lines a, b */
+#define ATLAS_CONSTRAINT_PERPENDICULAR 5 /* lines a, b */
+#define ATLAS_CONSTRAINT_EQUAL 6         /* two lines or two circles */
+#define ATLAS_CONSTRAINT_POINT_ON 7      /* point a, curve b */
+#define ATLAS_CONSTRAINT_TANGENT 8       /* line a, circle b */
+#define ATLAS_CONSTRAINT_DISTANCE 9      /* line a (b repeats a), points a, b, or point a, line b */
+#define ATLAS_CONSTRAINT_DISTANCE_X 10   /* points: b.x - a.x, signed */
+#define ATLAS_CONSTRAINT_DISTANCE_Y 11   /* points: b.y - a.y, signed */
+#define ATLAS_CONSTRAINT_DIAMETER 12     /* circle a (b repeats a) */
+
+typedef struct atlas_sketch_constraint {
+    uint32_t id;
+    int32_t kind;
+    uint32_t entity_a;
+    int32_t point_a;
+    uint32_t entity_b;
+    int32_t point_b;
+    double value; /* DISTANCE*, DIAMETER */
+} atlas_sketch_constraint;
+
+/* Pulls a point towards x, y as far as the constraints allow. */
+typedef struct atlas_sketch_drag {
+    uint32_t entity;
+    int32_t point;
+    double x;
+    double y;
+} atlas_sketch_drag;
+
+typedef struct atlas_sketch_result {
+    int32_t degrees_of_freedom; /* 0: fully defined */
+    uint32_t constraint_count;  /* IDs written to out_constraint_ids */
+} atlas_sketch_result;
+
+/*
+ * Moves the entities so that every constraint holds within 1e-7 mm. drag may be
+ * NULL. out_entities receives entity_count entities in input order and may be
+ * the same array as entities. out_constraint_ids needs constraint_count
+ * elements. On success it lists constraints that others already imply.
+ *
+ * ATLAS_ERROR_CONFLICT leaves out_entities alone, sets out_result and lists the
+ * contradicting constraints instead.
+ */
+atlas_status atlas_sketch_solve(const atlas_sketch_entity *entities,
+                                uint64_t entity_count,
+                                const atlas_sketch_constraint *constraints,
+                                uint64_t constraint_count,
+                                const atlas_sketch_drag *drag,
+                                atlas_sketch_entity *out_entities,
+                                uint32_t *out_constraint_ids,
+                                atlas_sketch_result *out_result,
+                                char *error_message,
+                                uint64_t error_capacity);
+
+/* --- Parts ---------------------------------------------------------------- */
+
+#define ATLAS_PLANE_XY 1
+#define ATLAS_PLANE_XZ 2 /* seen from the front, normal -Y */
+#define ATLAS_PLANE_YZ 3
+#define ATLAS_PLANE_FACE 4
+
+#define ATLAS_FACE_NONE 0
+#define ATLAS_FACE_START 1 /* cap at the start of an extrusion */
+#define ATLAS_FACE_END 2
+#define ATLAS_FACE_SIDE 3 /* swept by one sketch entity */
+
+#define ATLAS_OPERATION_ADD 1
+#define ATLAS_OPERATION_CUT 2
+
+#define ATLAS_EXTENT_ONE_SIDE 1
+#define ATLAS_EXTENT_SYMMETRIC 2
+#define ATLAS_EXTENT_THROUGH_ALL 3 /* cuts only; distance is ignored */
+
+/*
+ * One extruded sketch. Adding goes along the plane normal and cutting against
+ * it, unless reversed. A face is named by the feature and sketch entity that
+ * made it, so the name survives edits to earlier features.
+ */
+typedef struct atlas_feature {
+    uint32_t id; /* unique, not 0 */
+    int32_t operation;
+    int32_t extent;
+    int32_t reversed;
+    double distance; /* millimetres */
+    int32_t plane;
+    uint32_t face_feature; /* for ATLAS_PLANE_FACE */
+    int32_t face_role;
+    uint32_t face_entity;
+    uint32_t entity_start; /* range in the shared entity array */
+    uint32_t entity_count;
+} atlas_feature;
+
+/*
+ * Rebuilds a part from its features in order and meshes it. The sketches must
+ * be solved already. *out_model behaves as in atlas_model_create_drilled_box.
+ * On ATLAS_ERROR_GEOMETRY *out_failed_feature, if not NULL, receives the ID of
+ * the feature that failed, or 0.
+ */
+atlas_status atlas_model_build(const atlas_feature *features,
+                               uint64_t feature_count,
+                               const atlas_sketch_entity *entities,
+                               uint64_t entity_count,
+                               atlas_model **out_model,
+                               uint32_t *out_failed_feature,
+                               char *error_message,
+                               uint64_t error_capacity);
+
+/* Right-handed sketch frame. For a face the normal points out of the material. */
+typedef struct atlas_frame {
+    double origin[3];
+    double x_axis[3];
+    double y_axis[3];
+    double normal[3];
+} atlas_frame;
+
+/* The frame of ATLAS_PLANE_XY, _XZ or _YZ. */
+atlas_status atlas_base_plane(int32_t plane, atlas_frame *out_frame);
+
+typedef struct atlas_face_info {
+    int32_t planar;   /* not 0: a sketch can be placed here, and frame is set */
+    uint32_t feature; /* name of the face; 0 for models not made from features */
+    int32_t role;
+    uint32_t entity;
+    atlas_frame frame;
+} atlas_face_info;
+
+/* face_count elements; element i describes face ID i + 1. */
+atlas_status atlas_model_copy_faces(const atlas_model *model,
+                                    atlas_face_info *out_faces,
+                                    uint64_t capacity);
+
+/* --- Models --------------------------------------------------------------- */
+
 /*
  * Builds the 40 x 30 x 20 mm box with a centred 10 mm diameter through-hole
  * along Z, runs every exact check and meshes it.
@@ -99,8 +256,8 @@ atlas_status atlas_model_open_step(const char *path,
                                    uint64_t error_capacity);
 
 /*
- * Writes the exact solid to a new STEP file, then reads it back and repeats
- * every exact check. The path must not exist; the parent directory must. A file
+ * Writes the exact solid to a new STEP file, then reads it back and checks that
+ * it is the same valid solid. The path must not exist; the parent directory must. A file
  * that fails is removed.
  *
  * Use a staging path that no one else writes to and move the file to its final

@@ -5,10 +5,12 @@
 
 #include "fixture.hpp"
 #include "mesh.hpp"
+#include "part.hpp"
+#include "sketch.hpp"
 #include "step.hpp"
 
-#include <BRepGProp.hxx>
-#include <GProp_GProps.hxx>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -31,6 +34,8 @@ struct atlas_model {
     std::vector<float> normals;
     std::vector<std::uint32_t> indices;
     std::vector<std::uint32_t> faceIds;
+    std::vector<atlas_face_info> faces;
+    bool fixture = false;  // the reference part, which has stricter checks
 };
 
 namespace {
@@ -113,20 +118,30 @@ fs::path toPath(const char* utf8) {
     return fs::u8path(text);
 }
 
-double exactVolume(const TopoDS_Shape& shape) {
-    GProp_GProps properties;
-    const double error = BRepGProp::VolumeProperties(shape, properties, 1e-9, true);
-    if (!(error >= 0.0) || !std::isfinite(properties.Mass())) {
-        throw std::runtime_error("volume integration failed");
-    }
-    return properties.Mass();
+atlas_frame toFrame(const atlas::Frame& f) {
+    return {{f.origin.X(), f.origin.Y(), f.origin.Z()},
+            {f.x.X(), f.x.Y(), f.x.Z()},
+            {f.y.X(), f.y.Y(), f.y.Z()},
+            {f.normal.X(), f.normal.Y(), f.normal.Z()}};
 }
 
-// Checks, meshes and flattens a shape. kernelMutex must be held.
-std::unique_ptr<atlas_model> buildModel(const TopoDS_Shape& shape) {
-    atlas::validateFixture(shape);
-    const atlas::Mesh mesh = atlas::tessellate(shape, lastRevision + 1);
-    atlas::validateFixture(shape);  // meshing must leave the exact solid alone
+// Fine enough to look smooth on screen at any part size.
+atlas::Deflection displayDeflection(const TopoDS_Shape& shape) {
+    Bnd_Box box;
+    BRepBndLib::Add(shape, box);
+    const double size = std::sqrt(box.SquareExtent());
+    return {std::clamp(size * 5e-4, 1e-3, 1.0), 0.15};
+}
+
+// Meshes and flattens a checked shape. kernelMutex must be held.
+std::unique_ptr<atlas_model> buildModel(const TopoDS_Shape& shape, atlas::Deflection deflection) {
+    const double volume = atlas::solidVolume(shape);
+    const atlas::Mesh mesh = atlas::tessellate(shape, lastRevision + 1, deflection);
+    // Meshing must leave the exact solid alone.
+    atlas::validateSolid(shape);
+    if (atlas::solidVolume(shape) != volume) {
+        throw std::runtime_error("meshing changed the exact solid");
+    }
 
     std::size_t vertices = 0;
     for (const atlas::FaceMesh& face : mesh.faces) {
@@ -161,13 +176,39 @@ std::unique_ptr<atlas_model> buildModel(const TopoDS_Shape& shape) {
         }
     }
 
-    model->info.volume_mm3 = exactVolume(shape);
+    model->faces.resize(mesh.faceCount());
+    model->info.volume_mm3 = volume;
     model->info.revision = mesh.revision;
     model->info.face_count = static_cast<std::uint32_t>(mesh.faceCount());
     model->info.vertex_count = static_cast<std::uint32_t>(vertices);
     model->info.triangle_count = static_cast<std::uint32_t>(triangles);
     lastRevision = mesh.revision;
     return model;
+}
+
+std::unique_ptr<atlas_model> buildFixture(const TopoDS_Shape& shape) {
+    atlas::validateFixture(shape);
+    auto model = buildModel(shape, {});
+    atlas::validateFixture(shape);
+    model->fixture = true;
+    return model;
+}
+
+std::vector<atlas::Entity> toEntities(const atlas_sketch_entity* entities, std::uint64_t count) {
+    if (count > 0 && entities == nullptr) {
+        throw std::invalid_argument("entities is null");
+    }
+    if (count > 100000) {
+        throw std::invalid_argument("too many entities");
+    }
+    std::vector<atlas::Entity> out;
+    out.reserve(static_cast<std::size_t>(count));
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const atlas_sketch_entity& e = entities[i];
+        out.push_back({e.id, static_cast<atlas::EntityKind>(e.kind), e.construction != 0,
+                       {e.v[0], e.v[1], e.v[2], e.v[3]}});
+    }
+    return out;
 }
 
 template <class T>
@@ -200,7 +241,7 @@ atlas_status atlas_model_create_drilled_box(atlas_model** out_model, char* error
         stage = ATLAS_ERROR_INTERNAL;
         const std::lock_guard<std::mutex> lock(kernelMutex);
         stage = ATLAS_ERROR_GEOMETRY;
-        *out_model = buildModel(atlas::makeFixture()).release();
+        *out_model = buildFixture(atlas::makeFixture()).release();
     });
 }
 
@@ -217,7 +258,7 @@ atlas_status atlas_model_open_step(const char* path, atlas_model** out_model,
         stage = ATLAS_ERROR_STEP_READ;
         const TopoDS_Shape shape = atlas::readStep(source);
         stage = ATLAS_ERROR_GEOMETRY;
-        *out_model = buildModel(shape).release();
+        *out_model = buildFixture(shape).release();
     });
 }
 
@@ -239,12 +280,147 @@ atlas_status atlas_model_export_step(const atlas_model* model, const char* path,
         atlas::writeStep(model->shape, target);
         // The file is ours from here on.
         try {
-            atlas::validateFixture(atlas::readStep(target));
+            const TopoDS_Shape read = atlas::readStep(target);
+            if (model->fixture) {
+                atlas::validateFixture(read);
+            }
+            atlas::validateSolid(read);
+            const double expected = model->info.volume_mm3;
+            if (std::fabs(atlas::solidVolume(read) - expected) > 1e-6 * expected) {
+                throw std::runtime_error("the written STEP file has a different volume");
+            }
         } catch (...) {
             std::error_code ignored;
             fs::remove(target, ignored);
             throw;
         }
+    });
+}
+
+atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t entity_count,
+                                const atlas_sketch_constraint* constraints,
+                                uint64_t constraint_count, const atlas_sketch_drag* drag,
+                                atlas_sketch_entity* out_entities, uint32_t* out_constraint_ids,
+                                atlas_sketch_result* out_result, char* error_message,
+                                uint64_t error_capacity) {
+    // The solver shares no state with OCCT, but it does use process-wide
+    // settings, so solving has a lock of its own and never waits for a rebuild.
+    static std::mutex solverMutex;
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (out_result == nullptr || (entity_count > 0 && out_entities == nullptr)
+            || (constraint_count > 0 && (constraints == nullptr || out_constraint_ids == nullptr))
+            || constraint_count > 100000) {
+            throw std::invalid_argument("unusable sketch arguments");
+        }
+        const std::vector<atlas::Entity> input = toEntities(entities, entity_count);
+        std::vector<atlas::SketchConstraint> rules;
+        for (std::uint64_t i = 0; i < constraint_count; ++i) {
+            const atlas_sketch_constraint& c = constraints[i];
+            rules.push_back({c.id, static_cast<atlas::ConstraintKind>(c.kind),
+                             {c.entity_a, static_cast<atlas::PointRole>(c.point_a)},
+                             {c.entity_b, static_cast<atlas::PointRole>(c.point_b)}, c.value});
+        }
+        std::optional<atlas::Drag> pull;
+        if (drag != nullptr) {
+            pull = atlas::Drag{{drag->entity, static_cast<atlas::PointRole>(drag->point)}, drag->x, drag->y};
+        }
+
+        const std::lock_guard<std::mutex> lock(solverMutex);
+        const auto finish = [&](const std::vector<std::uint32_t>& ids, int freedom) {
+            const std::size_t count = std::min<std::size_t>(ids.size(), rules.size());
+            std::copy_n(ids.begin(), count, out_constraint_ids);
+            *out_result = {freedom, static_cast<std::uint32_t>(count)};
+        };
+        try {
+            const atlas::SketchSolution solution = atlas::solveSketch(input, rules, pull);
+            for (std::size_t i = 0; i < solution.entities.size(); ++i) {
+                atlas_sketch_entity out = entities[i];
+                std::copy_n(solution.entities[i].v, 4, out.v);
+                out_entities[i] = out;
+            }
+            finish(solution.redundant, solution.degreesOfFreedom);
+        } catch (const std::invalid_argument&) {
+            throw;
+        } catch (const atlas::SketchConflict& conflict) {
+            finish(conflict.constraints, 0);
+            stage = ATLAS_ERROR_CONFLICT;
+            throw;
+        } catch (...) {
+            stage = ATLAS_ERROR_UNSOLVED;
+            throw;
+        }
+    });
+}
+
+atlas_status atlas_model_build(const atlas_feature* features, uint64_t feature_count,
+                               const atlas_sketch_entity* entities, uint64_t entity_count,
+                               atlas_model** out_model, uint32_t* out_failed_feature,
+                               char* error_message, uint64_t error_capacity) {
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (out_model == nullptr || features == nullptr || feature_count == 0 || feature_count > 1000) {
+            throw std::invalid_argument("unusable part arguments");
+        }
+        const std::vector<atlas::Entity> all = toEntities(entities, entity_count);
+        std::vector<atlas::Feature> list;
+        for (std::uint64_t i = 0; i < feature_count; ++i) {
+            const atlas_feature& f = features[i];
+            if (f.entity_start > all.size() || f.entity_count > all.size() - f.entity_start) {
+                throw std::invalid_argument("a feature refers to entities that are not there");
+            }
+            const auto begin = all.begin() + f.entity_start;
+            list.push_back({f.id, static_cast<atlas::Operation>(f.operation),
+                            static_cast<atlas::Extent>(f.extent), f.reversed != 0, f.distance,
+                            static_cast<atlas::BasePlane>(f.plane),
+                            {f.face_feature, static_cast<atlas::FaceRole>(f.face_role), f.face_entity},
+                            {begin, begin + f.entity_count}});
+        }
+        stage = ATLAS_ERROR_INTERNAL;
+        const std::lock_guard<std::mutex> lock(kernelMutex);
+        stage = ATLAS_ERROR_GEOMETRY;
+        std::uint32_t failed = 0;
+        try {
+            const atlas::Part part = atlas::buildPart(list);
+            failed = list.back().id;  // blamed if the finished part cannot be shown
+            auto model = buildModel(part.shape, displayDeflection(part.shape));
+            if (part.faces.size() != model->faces.size()) {
+                throw std::runtime_error("faces and mesh disagree");
+            }
+            for (std::size_t i = 0; i < part.faces.size(); ++i) {
+                const atlas::PartFace& face = part.faces[i];
+                atlas_face_info& out = model->faces[i];
+                out.planar = face.planar ? 1 : 0;
+                if (face.planar) {
+                    out.frame = toFrame(face.frame);
+                }
+                if (!face.names.empty()) {
+                    out.feature = face.names.front().feature;
+                    out.role = static_cast<std::int32_t>(face.names.front().role);
+                    out.entity = face.names.front().entity;
+                }
+            }
+            *out_model = model.release();
+        } catch (const atlas::FeatureError& error) {
+            if (out_failed_feature != nullptr) {
+                *out_failed_feature = error.feature;
+            }
+            throw;
+        } catch (...) {
+            if (out_failed_feature != nullptr) {
+                *out_failed_feature = failed;
+            }
+            throw;
+        }
+    });
+}
+
+atlas_status atlas_base_plane(int32_t plane, atlas_frame* out_frame) {
+    if (out_frame == nullptr || plane < ATLAS_PLANE_XY || plane > ATLAS_PLANE_YZ) {
+        return ATLAS_ERROR_INVALID_ARGUMENT;
+    }
+    return guarded(nullptr, 0, [&](atlas_status&) {
+        *out_frame = toFrame(atlas::baseFrame(static_cast<atlas::BasePlane>(plane)));
     });
 }
 
@@ -258,6 +434,12 @@ atlas_status atlas_model_get_info(const atlas_model* model, atlas_model_info* ou
     }
     *out_info = model->info;
     return ATLAS_OK;
+}
+
+atlas_status atlas_model_copy_faces(const atlas_model* model, atlas_face_info* out_faces,
+                                    uint64_t capacity) {
+    return model == nullptr ? ATLAS_ERROR_INVALID_ARGUMENT
+                            : copyOut(model->faces, out_faces, capacity);
 }
 
 atlas_status atlas_model_copy_positions(const atlas_model* model, double* out_xyz,

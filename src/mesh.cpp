@@ -23,9 +23,6 @@
 namespace atlas {
 namespace {
 
-constexpr double kLinearDeflection = 0.05;   // mm, absolute
-constexpr double kAngularDeflection = 0.35;  // rad
-
 // ReMesh and Reused are informational; every other bit makes the mesh suspect.
 constexpr int kBenignStatus = IMeshData_ReMesh | IMeshData_Reused;
 
@@ -138,7 +135,7 @@ const FaceMesh* Mesh::find(FaceId id) const {
     return &faces[id.index - 1];
 }
 
-Mesh tessellate(const TopoDS_Shape& shape, std::uint64_t revision) {
+Mesh tessellate(const TopoDS_Shape& shape, std::uint64_t revision, Deflection deflection) {
     if (shape.IsNull()) {
         throw std::invalid_argument("tessellate: null shape");
     }
@@ -156,7 +153,7 @@ Mesh tessellate(const TopoDS_Shape& shape, std::uint64_t revision) {
     }
 
     const BRepMesh_IncrementalMesh mesher(
-        shape, kLinearDeflection, false, kAngularDeflection, false);
+        shape, deflection.linear, false, deflection.angular, false);
     const int status = mesher.GetStatusFlags();
     if (!mesher.IsDone() || (status & ~kBenignStatus) != 0) {
         throw std::runtime_error("tessellate: mesher failed with status "

@@ -131,8 +131,8 @@ void requireClosedShell(const TopoDS_Shell& shell)
   require(check.Orientation() == BRepCheck_NoError, "shell fails the orientation check");
 }
 
-// Exactly one valid solid bounded by exactly one closed shell, and nothing else.
-TopoDS_Solid requireSingleSolid(const TopoDS_Shape& shape)
+// Exactly one valid solid bounded by closed shells, and nothing else.
+TopoDS_Solid requireSingleSolid(const TopoDS_Shape& shape, bool allowVoids = false)
 {
   require(!shape.IsNull(), "shape is null");
   std::vector<TopoDS_Solid> solids;
@@ -147,7 +147,7 @@ TopoDS_Solid requireSingleSolid(const TopoDS_Shape& shape)
     requireClosedShell(TopoDS::Shell(child.Value()));
     ++shells;
   }
-  require(shells == 1, "solid must have exactly one shell");
+  require(shells == 1 || (allowVoids && shells > 1), "solid must have exactly one shell");
 
   const BRepCheck_Analyzer analyzer(shape, true, false, true);
   require(analyzer.IsValid(), "shape fails B-Rep validity analysis");
@@ -316,6 +316,16 @@ TopoDS_Shape makeFixture(double radius)
   require(inputState(box) == boxBefore && BRepCheck_Analyzer(box, true, false, true).IsValid(),
           "Boolean cut altered the input box");
   return result;
+}
+
+void validateSolid(const TopoDS_Shape& shape)
+{
+  requireSingleSolid(shape, true);
+}
+
+double solidVolume(const TopoDS_Shape& shape)
+{
+  return volumeOf(shape);
 }
 
 void validateFixture(const TopoDS_Shape& shape)

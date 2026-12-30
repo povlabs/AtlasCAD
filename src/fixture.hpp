@@ -23,6 +23,13 @@ TopoDS_Shape makeFixture(double radius = 5.0);
 // fixture. Throws std::runtime_error naming the first check that fails.
 void validateFixture(const TopoDS_Shape& shape);
 
+// Requires exactly one valid, closed solid and no free geometry. Enclosed voids
+// are allowed. Throws std::runtime_error.
+void validateSolid(const TopoDS_Shape& shape);
+
+// Exact volume from the bounding surfaces, in cubic millimetres.
+double solidVolume(const TopoDS_Shape& shape);
+
 // One-line summary of topology counts, surface types and measured volume,
 // for comparing separate runs. Throws std::invalid_argument on a null shape.
 std::string signature(const TopoDS_Shape& shape);

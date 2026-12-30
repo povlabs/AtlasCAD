@@ -377,6 +377,108 @@ static void test_bad_files(atlas_model *model, char *text, size_t size)
     remove_utf8(BROKEN);
 }
 
+/* Draws, dimensions and builds the reference part the way the app does. */
+static void test_drawn_part(void)
+{
+    /* Rough rectangle and circle; IDs 1 to 5. */
+    atlas_sketch_entity sketch[5] = {
+        {1, ATLAS_ENTITY_LINE, 0, 0, {1, 1, 35, 2}},   {2, ATLAS_ENTITY_LINE, 0, 0, {35, 2, 36, 25}},
+        {3, ATLAS_ENTITY_LINE, 0, 0, {36, 25, 2, 24}}, {4, ATLAS_ENTITY_LINE, 0, 0, {2, 24, 1, 1}},
+        {5, ATLAS_ENTITY_CIRCLE, 0, 0, {18, 14, 4, 0}}};
+    atlas_sketch_constraint rules[14] = {
+        {1, ATLAS_CONSTRAINT_COINCIDENT, 1, ATLAS_POINT_END, 2, ATLAS_POINT_START, 0},
+        {2, ATLAS_CONSTRAINT_COINCIDENT, 2, ATLAS_POINT_END, 3, ATLAS_POINT_START, 0},
+        {3, ATLAS_CONSTRAINT_COINCIDENT, 3, ATLAS_POINT_END, 4, ATLAS_POINT_START, 0},
+        {4, ATLAS_CONSTRAINT_COINCIDENT, 4, ATLAS_POINT_END, 1, ATLAS_POINT_START, 0},
+        {5, ATLAS_CONSTRAINT_HORIZONTAL, 1, 0, 1, 0, 0},
+        {6, ATLAS_CONSTRAINT_VERTICAL, 2, 0, 2, 0, 0},
+        {7, ATLAS_CONSTRAINT_HORIZONTAL, 3, 0, 3, 0, 0},
+        {8, ATLAS_CONSTRAINT_VERTICAL, 4, 0, 4, 0, 0},
+        {9, ATLAS_CONSTRAINT_COINCIDENT, 1, ATLAS_POINT_START, 0, 0, 0},
+        {10, ATLAS_CONSTRAINT_DISTANCE, 1, 0, 1, 0, 40},
+        {11, ATLAS_CONSTRAINT_DISTANCE, 2, 0, 2, 0, 30},
+        {12, ATLAS_CONSTRAINT_DIAMETER, 5, 0, 5, 0, 10},
+        {13, ATLAS_CONSTRAINT_DISTANCE_X, 0, 0, 5, ATLAS_POINT_CENTER, 20},
+        {14, ATLAS_CONSTRAINT_DISTANCE, 1, 0, 1, 0, 41}};
+    atlas_feature features[2] = {
+        {7, ATLAS_OPERATION_ADD, ATLAS_EXTENT_ONE_SIDE, 0, 20, ATLAS_PLANE_XY, 0, 0, 0, 0, 4},
+        {9, ATLAS_OPERATION_CUT, ATLAS_EXTENT_THROUGH_ALL, 0, 0, ATLAS_PLANE_FACE, 7, ATLAS_FACE_END, 0, 4, 1}};
+    const atlas_sketch_drag drag = {5, ATLAS_POINT_CENTER, 3, 15};
+    atlas_sketch_entity before[5];
+    atlas_sketch_result result = {-5, 99};
+    uint32_t ids[14] = {0};
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY];
+    atlas_face_info faces[7];
+    atlas_frame frame;
+    atlas_model *model = NULL;
+    uint32_t failed = 0, i;
+    int tops = 0;
+    mesh_copy mesh;
+
+    /* Contradicting widths are named, and the sketch stays as it was. */
+    memcpy(before, sketch, sizeof before);
+    CHECK(atlas_sketch_solve(sketch, 5, rules, 14, NULL, sketch, ids, &result, message, sizeof message)
+          == ATLAS_ERROR_CONFLICT);
+    CHECK(memcmp(before, sketch, sizeof before) == 0);
+    CHECK(result.constraint_count > 0 && ids[0] >= 1 && ids[0] <= 14);
+
+    CHECK(atlas_sketch_solve(sketch, 5, rules, 13, NULL, sketch, ids, &result, message, sizeof message)
+          == ATLAS_OK);
+    CHECK(result.degrees_of_freedom == 1 && result.constraint_count == 0 && message[0] == '\0');
+    /* The circle may only move up and down. */
+    CHECK(atlas_sketch_solve(sketch, 5, rules, 13, &drag, sketch, ids, &result, NULL, 0) == ATLAS_OK);
+    CHECK(fabs(sketch[4].v[0] - 20) < 1e-6 && fabs(sketch[4].v[1] - 15) < 1e-3);
+    sketch[4].v[1] = 15;
+
+    CHECK(atlas_model_build(features, 2, sketch, 5, &model, &failed, message, sizeof message) == ATLAS_OK);
+    CHECK(model != NULL);
+    if (model == NULL) {
+        fprintf(stderr, "build failed: feature %u: %s\n", (unsigned)failed, message);
+        return;
+    }
+    if (copy_mesh(model, &mesh)) {
+        check_mesh(&mesh);
+        free_mesh(&mesh);
+    }
+    CHECK(atlas_model_copy_faces(model, faces, 6) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_model_copy_faces(model, faces, 7) == ATLAS_OK);
+    for (i = 0; i < 7; ++i) {
+        CHECK(faces[i].feature == 7 || faces[i].feature == 9);
+        CHECK((faces[i].planar != 0) == (faces[i].feature == 7));
+        if (faces[i].feature == 7 && faces[i].role == ATLAS_FACE_END) {
+            ++tops;
+            CHECK(fabs(faces[i].frame.origin[2] - 20) < 1e-9 && faces[i].frame.normal[2] > 0.999);
+            CHECK(faces[i].frame.x_axis[0] > 0.999 && faces[i].frame.y_axis[1] > 0.999);
+        }
+    }
+    CHECK(tops == 1);
+
+    CHECK(atlas_model_export_step(model, STAGED, message, sizeof message) == ATLAS_OK);
+    remove_utf8(STAGED);
+
+    /* A failure names its feature and leaves the model pointer alone. */
+    {
+        atlas_model *const kept = model;
+        features[1].face_entity = 5;
+        CHECK(atlas_model_build(features, 2, sketch, 5, &model, &failed, message, sizeof message)
+              == ATLAS_ERROR_GEOMETRY);
+        CHECK(model == kept && failed == 9 && message[0] != '\0');
+        features[1].entity_count = 2;
+        CHECK(atlas_model_build(features, 2, sketch, 5, &model, NULL, NULL, 0)
+              == ATLAS_ERROR_INVALID_ARGUMENT);
+        CHECK(atlas_model_build(features, 0, sketch, 5, &model, NULL, NULL, 0)
+              == ATLAS_ERROR_INVALID_ARGUMENT);
+        CHECK(atlas_sketch_solve(NULL, 5, rules, 13, NULL, sketch, ids, &result, NULL, 0)
+              == ATLAS_ERROR_INVALID_ARGUMENT);
+        CHECK(model == kept);
+    }
+    atlas_model_destroy(model);
+
+    CHECK(atlas_base_plane(ATLAS_PLANE_XZ, &frame) == ATLAS_OK);
+    CHECK(frame.normal[1] == -1 && frame.x_axis[0] == 1 && frame.y_axis[2] == 1);
+    CHECK(atlas_base_plane(ATLAS_PLANE_FACE, &frame) == ATLAS_ERROR_INVALID_ARGUMENT);
+}
+
 int main(void)
 {
     char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "stale";
@@ -435,6 +537,7 @@ int main(void)
     }
     atlas_model_destroy(reopened);
     remove_utf8(STAGED);
+    test_drawn_part();
 
     free_mesh(&first);
     free(text);
