@@ -1,8 +1,32 @@
 # AtlasCAD Roadmap
 
-**Status** Phases 0 and 1 complete. Phase 2 authorized under D4. See [progress](PROGRESS.md) for execution evidence.
+**Status** Phases 0 and 1 complete. Phase 2 runs on the owner's iPad and has open device checks. Release 0.1 is authorized under [D7](DECISIONS.md). See [progress](PROGRESS.md) for execution evidence.
 
-**Gates** Each later phase starts only after the earlier exit tests are reviewed and accepted and the next milestone is authorized.
+## Release plan
+
+D7 replaces "finish every tool of one phase before the next" with releases that are each usable on the iPad. The phases below still define full scope and exit tests. A release takes a slice of them.
+
+| Release | Usable result on the iPad | Slices of phase |
+| --- | --- | --- |
+| 0.1 · First part | Lines, rectangles and circles with dimensions, extrude, cut and through-holes, sketches on planar faces, undo, automatic save, STEP export | 3, 4, 5, 6 |
+| 0.2 · Complete sketching | Arcs, slots, polygons, trim, offset, more constraints, Pencil, visible degrees of freedom | 3 |
+| 0.3 · Solid tools | Fillet, chamfer, shell, revolve, mirror, patterns, hole tool | 4 |
+| 0.4 · Parametric history | Suppress and reorder features, repair lost references, named values | 5 |
+| 0.5 · Files | STEP import, STL and 3MF export, recovery, FreeCAD exchange report | 6 |
+| 0.6 · Inspection | Measure, section, mass properties, view cube, several bodies | 7, 8 |
+| 1.0 | Speed on large parts, interface polish, the full acceptance journey | 7 |
+
+Every release needs passing portable tests, a passing hosted Apple run and an owner check on the iPad.
+
+### Release 0.1 exit tests
+
+- A sketched rectangle and circle hold typed dimensions within 1e-6 mm, and contradictory dimensions are refused without changing the sketch.
+- A 40 × 30 × 20 mm block with a 10 mm through-hole, drawn by hand, matches the Phase 1 volume within 1e-6 relative error.
+- Changing an early dimension rebuilds later features, including a sketch placed on a face. A feature that fails names itself and keeps the last valid part.
+- Undo and redo restore equal documents. Forced closing loses at most the edit in progress. A damaged file is never overwritten.
+- STEP export of a drawn part passes the read-back check.
+
+**Gates** Under D7 work is gated by release. Start a release only after the owner authorizes it.
 
 Numeric thresholds beyond Phase 1 are proposed targets. See [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for scope.
 

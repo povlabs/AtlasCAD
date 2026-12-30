@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 2 authorized under D4 in `docs/DECISIONS.md`. D5 moves all agent roles to Claude. Stop before Phase 3. Record device results only when verified.
+Release 0.1 authorized under D7 in `docs/DECISIONS.md`. D5 moves all agent roles to Claude. Stop before release 0.2. Record device results only when verified.
 
 ## Source of truth
 

@@ -2,6 +2,15 @@
 
 **2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
 
+## D7 · Usable releases, starting with 0.1 · approved
+
+On 2026-12-30 the owner installed the Phase 2 app, found only the reference block, and asked first to "take FreeCAD's geometry engine and make an app", then to "draw the roadmap for an app that fully works on the iPad and start building it". This authorizes release 0.1 and the [release plan](ROADMAP.md). It replaces the rule to stop before Phase 3. The remaining Phase 2 device checks stay open and run alongside.
+
+- **Geometry engine.** FreeCAD models solids with OCCT, which already runs in the app. No change.
+- **Sketch solver.** Resolves D2: use PlaneGCS from FreeCAD 26.3 unmodified, behind small compatibility headers. FreeCAD's application, Qt and Python stay out.
+- **Document in Swift, geometry in C++.** The document is a plain value: features, sketches and dimensions. Undo keeps earlier values and saving encodes one. The C++ core solves sketches and rebuilds the whole part from that description through the C interface, so it stays portable and testable on Windows. The cost is that document code is tested only on Apple systems.
+- **References.** A sketch on a face stores which feature and which sketch edge produced that face, never a face number. If the face is gone, the feature fails visibly.
+
 ## D6 · Hosted Mac builds and Sideloadly · approved
 
 On 2026-12-30 the Product Owner chose to build on GitHub's hosted Macs and to install with Sideloadly from Windows. The code goes to a private repository. [The workflow](../.github/workflows/apple.yml) starts by hand, because a free account includes only about 193 macOS minutes a month ($12 at $0.062 per minute, checked 2026-12-30). It produces simulator results and an unsigned app. Sideloadly signs that app with the owner's Apple ID, which expires after 7 days on a free account.
