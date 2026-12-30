@@ -1,2 +1,4 @@
 # Shell scripts must keep LF endings, whatever core.autocrlf says.
 *.sh text eol=lf
+
+third_party/freecad/** -text

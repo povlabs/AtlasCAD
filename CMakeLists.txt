@@ -57,7 +57,9 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-add_library(atlas_core STATIC src/fixture.cpp src/mesh.cpp src/step.cpp)
+include(cmake/solver.cmake)
+add_library(atlas_core STATIC src/fixture.cpp src/mesh.cpp src/step.cpp
+  ${ATLAS_SOLVER_OBJECTS})
 target_include_directories(atlas_core PUBLIC src)
 target_link_libraries(atlas_core PUBLIC atlas_occt)
 
@@ -79,6 +81,8 @@ if(BUILD_TESTING)
     add_executable(atlas_${check}_test tests/${check}.cpp)
     target_link_libraries(atlas_${check}_test PRIVATE atlas_core)
   endforeach()
+  add_executable(atlas_sketch_test tests/sketch.cpp)
+  target_link_libraries(atlas_sketch_test PRIVATE atlas_core)
   # A real C consumer that sees nothing but the public header.
   add_executable(atlas_bridge_test tests/bridge.c)
   target_link_libraries(atlas_bridge_test PRIVATE atlas_bridge)
@@ -88,6 +92,7 @@ if(BUILD_TESTING)
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bridge-test")
 
   add_test(NAME fixture COMMAND atlas_fixture_test)
+  add_test(NAME sketch COMMAND atlas_sketch_test)
   add_test(NAME mesh COMMAND atlas_mesh_test)
   add_test(NAME step COMMAND atlas_step_test "${CMAKE_CURRENT_BINARY_DIR}")
   add_test(NAME pipeline COMMAND "${CMAKE_COMMAND}"
@@ -95,10 +100,10 @@ if(BUILD_TESTING)
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline.cmake")
   add_test(NAME bridge COMMAND atlas_bridge_test
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bridge-test")
-  set_tests_properties(occt_smoke fixture mesh step bridge PROPERTIES TIMEOUT 60)
+  set_tests_properties(occt_smoke fixture sketch mesh step bridge PROPERTIES TIMEOUT 60)
   set_tests_properties(pipeline PROPERTIES TIMEOUT 300)
   if(WIN32)
-    set_property(TEST occt_smoke fixture mesh step pipeline bridge PROPERTY
+    set_property(TEST occt_smoke fixture sketch mesh step pipeline bridge PROPERTY
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
   endif()
 endif()
