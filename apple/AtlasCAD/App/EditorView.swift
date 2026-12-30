@@ -114,7 +114,7 @@ struct EditorView: View {
             SketchPanel(model: model)
         } else if model.draft != nil {
             FeaturePanel(model: model)
-        } else {
+        } else if model.isLoaded {
             SolidPanel(model: model)
         }
     }

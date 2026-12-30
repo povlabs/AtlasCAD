@@ -31,6 +31,9 @@ final class EditorModel: ObservableObject {
 
     @Published private(set) var url: URL
     @Published private(set) var document = PartDocument()
+    /// False while the file could not be read. Nothing may be edited then, because
+    /// saving would replace what is still in it.
+    @Published private(set) var isLoaded = false
     @Published private(set) var session: SketchSession? { didSet { refreshOverlay() } }
     @Published private(set) var draft: Draft?
     @Published private(set) var selectedFace: UInt32 = 0
@@ -70,13 +73,14 @@ final class EditorModel: ObservableObject {
     var mesh: MeshSnapshot? { viewport?.mesh }
     var canUndo: Bool { session.map { !$0.undoStack.isEmpty } ?? (!undoStack.isEmpty && draft == nil && !isBusy) }
     var canRedo: Bool { session.map { !$0.redoStack.isEmpty } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
-    var isIdle: Bool { session == nil && draft == nil && !isBusy && !isMeasuring }
+    var isIdle: Bool { isLoaded && session == nil && draft == nil && !isBusy && !isMeasuring }
 
     // MARK: Document
 
     func open() async {
         do {
             document = try library.load(url)
+            isLoaded = true
         } catch {
             notice = Notice(text: error.localizedDescription, isError: true)
             return

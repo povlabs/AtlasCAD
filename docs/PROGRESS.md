@@ -1,5 +1,15 @@
 # Progress
 
+## 2026-12-30 · Release 0.1 in progress
+
+Authorized by [D7](DECISIONS.md). Claude wrote the code. Codex (`gpt-6.3-astra`) reviewed the core at `99d0099`, ran all 8 suites from its own clean tree and reproduced five defects: a face name outliving its face after a merge, valid dimensions called contradictory at a singular start, small cuts refused on large parts, corrupted overlapping buffers, and parallel lines outside the stated tolerance. Commit `8c238fb` fixes them, each with a regression test.
+
+| Check | Result |
+| --- | --- |
+| Windows Debug, 8 suites, at `99d0099` | Passed |
+| Windows Release, sketch, part, bridge, fixture, mesh and STEP, at `8c238fb` | Passed |
+| Apple type check of app, tests and shaders, at `322cd36` | Passed |
+
 ## 2026-12-30 · Phase 2 in progress
 
 The Product Owner authorized [D4](DECISIONS.md). Codex assigned the C bridge, Apple packaging and Metal viewport to Claude Code Opus 5.6 through T3. Separate agents own disjoint file sets. No linked Mac was listed. T3 reported agent device access disabled. Windows validation cannot close the [device gates](TASKS.md). Codex then reached its usage limit, and Claude took over coordination and review under D5.
@@ -42,9 +52,13 @@ Two earlier runs failed and led to fixes. The first looked for OCCT headers in `
 
 A separate Claude agent reviewed the coordinator's workflow, scripts and fixes and accepted them. It corrected two statements in this section and found three latent weaknesses, since fixed as it proposed: a cache fallback that could keep removed build options, a check that could fail on a good app, and a screenshot step that could not notice a crash. It also noted that no run had compiled everything from scratch, because the device and simulator objects came from two runs.
 
+### Build from scratch
+
+Run [52799766856](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52799766856) at commit `e501d6d` compiled OCCT for both platforms without a cache in about 16 minutes, then passed the XCFramework checks, all simulator tests with the Metal validation layer on, the unsigned app and the screenshot. P2.2 is accepted.
+
 ### Open gate
 
-P2.4 waits for a signed run on the owner's iPad Air (5th generation, M1) with iPadOS 26.6.2 and Developer Mode on, as the owner reports. The route is Sideloadly under D6. Simulator results do not count as device evidence.
+The owner reports that the Phase 2 app installed through Sideloadly and opened on the iPad Air (5th generation, M1), iPadOS 26.6.2, showing the reference block. Offline relaunch, export on the device, gestures and frame times are not reported yet. XCTest and a Metal capture on the device need a Mac. P2.3 and P2.4 stay open.
 
 ## 2026-12-30 · Phase 1 portable proof
 

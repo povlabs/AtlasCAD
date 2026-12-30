@@ -238,6 +238,19 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(again.mesh).volume, exact, accuracy: 1e-6 * exact)
     }
 
+    func testAnUnreadableFileCannotBeOverwritten() async throws {
+        let url = library.folder.appendingPathComponent("Broken.atlascad")
+        let broken = Data("{ \"version\" : 1, broken".utf8)
+        try broken.write(to: url)
+        let model = EditorModel(url: url, library: library)
+        await model.open()
+        XCTAssertEqual(model.notice?.isError, true)
+        model.newSketch(on: .xy)
+        XCTAssertNil(model.session)
+        XCTAssertFalse(model.isIdle)
+        XCTAssertEqual(try Data(contentsOf: url), broken)
+    }
+
     func testABadDraftCannotBeAcceptedAndCancelRestores() async throws {
         let url = library.folder.appendingPathComponent("Flange.atlascad")
         let document = try Demo.flange()

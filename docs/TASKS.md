@@ -29,6 +29,18 @@ P1.1 through P1.6 passed. See the [verification record](PROGRESS.md). The follow
 
 **Exit** All six rows pass, including negative tests, with evidence in [progress](PROGRESS.md). A Windows pass establishes only portable-core behaviour. Stop for review if the pin or architecture proves unsuitable. Do not silently substitute a different kernel.
 
+## Release 0.1 · First part
+
+Claude develops and Codex reviews (D8). The [exit tests](ROADMAP.md) decide acceptance.
+
+| Task | Required evidence |
+| --- | --- |
+| R1.1 · Sketch solver | PlaneGCS linked unmodified on Windows and Apple. Dimensions, relations, conflicts, drags and invalid input tested against hand-derived geometry. |
+| R1.2 · Part engine | Extrude, cut and through-all on planes and named faces, with volumes, face names and failures checked. Edits to early features propagate. |
+| R1.3 · Documents | Exact save and load, refusal of damaged and newer files, undo and redo in step with the file. |
+| R1.4 · iPad interface | Part list, sketch tools, sizes, feature editing, export. XCTest covers the editor from an empty part to a changed one. |
+| R1.5 · Device check | The owner draws, drills, changes and exports a part on the iPad, offline. |
+
 ## Phase 2 · Native iPad proof
 
 | Task | Required evidence |
