@@ -1,6 +1,6 @@
 # Task register
 
-The [D4 decision](DECISIONS.md) authorizes Phase 2. Claude Code Opus 5.6 implements software and corrections. Codex assigns each task separately and independently reruns its checks before acceptance. See [progress](PROGRESS.md) for results.
+The [D4 decision](DECISIONS.md) authorizes Phase 2. Under D5 Claude Code Opus 5.6 implements, coordinates and reviews. Someone other than the author reruns the checks before acceptance. See [progress](PROGRESS.md) for results.
 
 ## Phase 0 · Research complete
 

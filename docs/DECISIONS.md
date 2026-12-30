@@ -1,6 +1,12 @@
 # Decision log
 
-**2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval.
+**2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
+
+## D5 · Claude takes over all agent roles · approved
+
+On 2026-12-30 Codex reached its usage limit during P2 review. The Product Owner replied “direkt her şeyi claude üstünden devam ettir o zaman” (continue everything directly through Claude). Claude Code Opus 5.6 now also coordinates, reviews, verifies, commits and updates these documents. This replaces the Codex role in D4 and leaves the Phase 2 scope and evidence requirements unchanged.
+
+The cost is review by a second vendor's model. Compensate by having someone other than the author review each change and rerun its tests from a clean build. The owner can restore Codex review at any time.
 
 ## D4 · Native iPad proof and implementation ownership · approved
 
