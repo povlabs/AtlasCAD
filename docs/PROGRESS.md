@@ -2,7 +2,22 @@
 
 ## 2026-12-30 · Phase 2 in progress
 
-The Product Owner authorized [D4](DECISIONS.md). Codex assigned the C bridge, Apple packaging and Metal viewport to Claude Code Opus 5.6 through T3. Separate agents own disjoint file sets. No linked Mac was listed. T3 reported agent device access disabled. Windows validation cannot close the [device gates](TASKS.md).
+The Product Owner authorized [D4](DECISIONS.md). Codex assigned the C bridge, Apple packaging and Metal viewport to Claude Code Opus 5.6 through T3. Separate agents own disjoint file sets. No linked Mac was listed. T3 reported agent device access disabled. Windows validation cannot close the [device gates](TASKS.md). Codex then reached its usage limit, and Claude took over coordination and review under D5.
+
+### P2.1 · Portable bridge
+
+Accepted on Windows. A guarded C99 interface in `bridge/` wraps the unchanged Phase 1 core. The coordinating thread, which did not write it, reviewed the code and ran `tools/test-proof.ps1` into fresh `build/accept-Release` and `build/accept-Debug` directories.
+
+| Configuration | Clean CTest | Time | Bridge result |
+| --- | --- | --- | --- |
+| Release | 6/6 | 7.92 s | 22,429.203673 mm³, 7 faces, 170 vertices, 160 triangles |
+| Debug | 6/6 | 15.55 s | the same |
+
+The C consumer covers normals, winding, index bounds, buffer capacities, a STEP round trip through a non-ASCII filename, model lifetime, and null, malformed UTF-8, truncated and altered inputs. Pre-existing files survived refused exports. Limits: the interface accepts only the reference part, a crash inside OCCT is not contained, and an export needs a staging path no other process writes to.
+
+### P2.2 · Apple packaging
+
+Written and reviewed, **not accepted**. Nothing has run on macOS. On Windows, both scripts parse, their pin and SHA-256 match `build-occt.ps1`, their toolkit list matches the 23 DLLs of the Windows build, and OCCT's CMake selects UIKit and disables desktop OpenGL for iOS. The author also ran the scripts against stubbed Apple tools, including failure paths. Acceptance needs the real XCFramework, an Xcode build and the simulator tests. See the [Apple guide](APPLE_SETUP.md).
 
 ## 2026-12-30 · Phase 1 portable proof
 
