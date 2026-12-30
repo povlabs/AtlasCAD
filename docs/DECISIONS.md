@@ -1,12 +1,12 @@
 # Decision log
 
-**2026-12-30 · Phase 0.** Only the Product Owner's requirements are binding. All technical choices below are recommendations. Recording this proposal does not authorize implementation.
+**2026-12-30 · Phase 1.** D1 approved for the portable proof. Later phases and deferred choices remain outside this authorization.
 
 ## D0 · Product constraints · given
 
 The Product Owner requires native, offline iPadOS operation, local exact B-Rep solids, millimetres initially and data integrity before polish. Web, remote desktop and mesh-only modelling fail those requirements. The owner approves major decisions, destructive work and paid services.
 
-## D1 · Portable proof and Apple direction · pending owner
+## D1 · Portable proof and Apple direction · approved
 
 Recommend a Windows-first C++17 experiment against pinned upstream OCCT using MSVC, CMake and CTest. Keep the proposed Apple path open through a small C interface, Swift, SwiftUI, UIKit and a MetalKit viewport. [Architecture and primary evidence](ARCHITECTURE.md) compare options. [Tasks](TASKS.md) limit the requested implementation to Phase 1. Phase 2 would test device viability before investing in sketching.
 
@@ -15,7 +15,7 @@ Recommend a Windows-first C++17 experiment against pinned upstream OCCT using MS
 - **Prefer MetalKit over embedding a desktop viewer** to control touch latency, GPU memory and mapping picks back to the model. This incurs engineering work for selection, shading and precision. No comparative performance test has run.
 - **Avoid a new geometry kernel** because the project would have to reproduce robust Booleans, topology validation and STEP exchange before testing the product.
 
-Record owner response here with date, approved scope, constraints and any changed gates. There is no approval on record.
+On 2026-12-30 the Product Owner replied “go” to the Phase 0 approval request. Proceed with upstream OCCT 8.0.2, C++17 and a guarded C interface as the architecture direction, with Swift, SwiftUI, UIKit and Metal planned on Apple. Claude implements the Windows proof under Codex review. Authorization covers P1.1–P1.6 only. Solver, Apple implementation, distribution and paid choices remain deferred.
 
 ## D2 · Sketch solver · deferred to Phase 3
 

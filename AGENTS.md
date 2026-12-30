@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 0 only. Do not implement product code or adopt an architecture until the human Product Owner gives explicit approval. Record that decision in `docs/DECISIONS.md`.
+Phase 1 approved under D1 in `docs/DECISIONS.md`. Limit implementation to the Windows portable proof in `docs/TASKS.md`. Stop before Phase 2 for Product Owner review.
 
 ## Source of truth
 
