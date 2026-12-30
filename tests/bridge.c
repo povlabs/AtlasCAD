@@ -456,6 +456,15 @@ static void test_drawn_part(void)
     CHECK(atlas_model_export_step(model, STAGED, message, sizeof message) == ATLAS_OK);
     remove_utf8(STAGED);
 
+    /* The output may overlap the input. */
+    {
+        atlas_sketch_entity shifted[3] = {{1, ATLAS_ENTITY_LINE, 0, 0, {0, 0, 5, 0}},
+                                          {2, ATLAS_ENTITY_CIRCLE, 1, 0, {9, 9, 2, 0}}};
+        CHECK(atlas_sketch_solve(shifted, 2, NULL, 0, NULL, shifted + 1, NULL, &result, NULL, 0) == ATLAS_OK);
+        CHECK(shifted[1].id == 1 && shifted[2].id == 2);
+        CHECK(shifted[2].kind == ATLAS_ENTITY_CIRCLE && shifted[2].construction == 1 && shifted[2].v[2] == 2);
+    }
+
     /* A failure names its feature and leaves the model pointer alone. */
     {
         atlas_model *const kept = model;

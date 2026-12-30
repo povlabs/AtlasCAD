@@ -189,6 +189,51 @@ void testMergedFaces() {
                 24000 - 10 * 30 * 5 + 25));
 }
 
+// A name must not outlive the boundary its feature made, even when that face
+// had merged with a neighbour. Found by Codex.
+void testNamesDieWithTheirFaces() {
+    const auto part = [](double height, FaceName target) {
+        return std::vector<Feature>{add(1, height, box(0, 0, 10, 10)), add(2, 10, box(10, 0, 10, 10)),
+                                    through(add(3, 0, box(-1, -1, 12, 12))),
+                                    on(cut(add(4, 5, {circle(1, 15, 5, 1)})), target)};
+    };
+    for (const double height : {10.0, 12.0}) {
+        try {
+            buildPart(part(height, kTop));
+            CHECK(!"the face of feature 1 is gone");
+        } catch (const FeatureError& error) {
+            CHECK(error.feature == 4);
+        }
+        const Part kept = buildPart(part(height, {2, FaceRole::EndCap, 0}));
+        CHECK(close(solidVolume(kept.shape), 900 - 5 * kPi));
+        checkFaces(kept);
+        CHECK(find(kept, kTop) == nullptr);
+    }
+}
+
+// Small features on large parts, and the smallest and largest useful sizes.
+void testScale() {
+    const Feature cube = add(1, 2000, box(0, 0, 2000, 2000));
+    const Part pocket = buildPart({cube, on(cut(add(2, 1, {circle(1, 500, 500, 1)})), kTop)});
+    CHECK(pocket.faces.size() == 8);
+    CHECK(find(pocket, {2, FaceRole::EndCap, 0}) != nullptr);
+    CHECK(buildPart({cube, on(add(2, 1, {circle(1, 500, 500, 1)}), kTop)}).faces.size() == 8);
+    const Part tiny = buildPart({add(1, 0.1, box(0, 0, 0.1, 0.1)),
+                                 on(through(add(2, 0, {circle(1, 0.05, 0.05, 0.02)})), kTop)});
+    CHECK(close(solidVolume(tiny.shape), 0.001 - 0.1 * kPi * 0.0004));
+
+    // Touching from outside is not a cut, and a flush plug adds material.
+    try {
+        buildPart({add(1, 10, box(0, 0, 10, 10)), cut(add(2, 5, box(2, 2, 4, 4)))});
+        CHECK(!"the tool only touches the bottom face");
+    } catch (const FeatureError& error) {
+        CHECK(error.feature == 2);
+    }
+    const Part plugged = buildPart({add(1, 10, box(0, 0, 10, 10)), on(through(add(2, 0, {circle(1, 5, 5, 2)})), kTop),
+                                    add(3, 10, {circle(1, 5, 5, 2)})});
+    CHECK(plugged.faces.size() == 6 && close(solidVolume(plugged.shape), 1000));
+}
+
 void rejects(std::uint32_t feature, const std::vector<Feature>& features, int line) {
     try {
         buildPart(features);
@@ -257,6 +302,7 @@ int main(int argc, char** argv) {
     const std::pair<const char*, std::function<void()>> tests[] = {
         {"drilled block", testDrilledBlock}, {"edits", testEditsPropagate},
         {"extents", testExtentsAndPlanes},   {"merged faces", testMergedFaces},
+        {"names", testNamesDieWithTheirFaces}, {"scale", testScale},
         {"failures", testFailures},          {"step", [&] { testStep(argc > 1 ? argv[1] : "."); }}};
     for (const auto& [name, run] : tests) {
         try {

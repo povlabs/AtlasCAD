@@ -15,6 +15,7 @@
 #include <Bnd_Box.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_List.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace atlas {
@@ -265,6 +267,9 @@ void addNames(Names& to, const TopoDS_Shape& face, const std::vector<FaceName>& 
     to.Bind(face, all);
 }
 
+// Faces are never merged between features, so a name always stands for the
+// material boundary that its own feature made. Merging early would let a name
+// outlive its face.
 Names carryOver(const Names& before, BRepAlgoAPI_BooleanOperation& operation) {
     Names after;
     for (Names::Iterator it(before); it.More(); it.Next()) {
@@ -302,6 +307,44 @@ std::vector<PartFace> describeFaces(const TopoDS_Shape& solid, const Names& name
         faces.push_back(std::move(out));
     }
     return faces;
+}
+
+// Merges coplanar neighbours for the finished part and passes their names on.
+Part simplify(const TopoDS_Shape& raw, const Names& names) {
+    ShapeUpgrade_UnifySameDomain unify(raw, true, true, false);
+    unify.Build();
+    const auto& history = unify.History();
+    Names merged;
+    for (Names::Iterator it(names); it.More(); it.Next()) {
+        const NCollection_List<TopoDS_Shape>& changed = history->Modified(it.Key());
+        if (!changed.IsEmpty()) {
+            for (const TopoDS_Shape& face : changed) addNames(merged, face, it.Value());
+        } else if (!history->IsRemoved(it.Key())) {
+            addNames(merged, it.Key(), it.Value());
+        }
+    }
+    Part part;
+    for (TopExp_Explorer it(unify.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+        if (!part.shape.IsNull()) fail("simplifying the solid split it");
+        part.shape = it.Current();
+    }
+    validateSolid(part.shape);
+    const double before = solidVolume(raw);
+    if (std::fabs(solidVolume(part.shape) - before) > 1e-9 * before) {
+        fail("simplifying the solid changed it");
+    }
+    part.faces = describeFaces(part.shape, merged);
+    return part;
+}
+
+// Whether the result has boundary that only this feature made. Unlike a volume
+// difference, this does not drown in rounding when the part is large.
+bool leftItsMark(std::uint32_t feature, const std::vector<PartFace>& faces) {
+    return std::any_of(faces.begin(), faces.end(), [&](const PartFace& face) {
+        return !face.names.empty()
+            && std::all_of(face.names.begin(), face.names.end(),
+                           [&](const FaceName& name) { return name.feature == feature; });
+    });
 }
 
 Frame findPlane(const Feature& feature, const std::vector<PartFace>& faces) {
@@ -419,7 +462,6 @@ Part apply(const Part& before, const Names& oldNames, const Feature& f, Names& n
         boolean.SetRunParallel(false);
         boolean.Build();
         if (!boolean.IsDone() || boolean.HasErrors()) fail("the solids could not be combined");
-        boolean.SimplifyResult();  // merges coplanar neighbours, keeping history
 
         int solids = 0;
         for (TopExp_Explorer it(boolean.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
@@ -431,16 +473,17 @@ Part apply(const Part& before, const Names& oldNames, const Feature& f, Names& n
         names = carryOver(sources, boolean);
     }
     validateSolid(after.shape);
+    after.faces = describeFaces(after.shape, names);
 
-    if (!first) {
-        const double change = solidVolume(after.shape) - solidVolume(before.shape);
-        const double noise = 1e-9 * solidVolume(before.shape);
-        if (f.operation == Operation::Add ? change <= noise : change >= -noise) {
+    if (!first && !leftItsMark(f.id, after.faces)) {
+        // Filling a void exactly adds material without adding boundary.
+        const double size = solidVolume(before.shape);
+        const double change = solidVolume(after.shape) - size;
+        if (f.operation == Operation::Add ? change <= 1e-9 * size : change >= -1e-9 * size) {
             fail(f.operation == Operation::Add ? "this adds nothing to the solid"
                                                : "this cut does not touch the solid");
         }
     }
-    after.faces = describeFaces(after.shape, names);
     return after;
 }
 
@@ -469,7 +512,7 @@ Part buildPart(const std::vector<Feature>& features) {
     if (features.empty() || features.size() > kMaxFeatures) {
         throw std::invalid_argument("a part needs between 1 and 1000 features");
     }
-    Part part;
+    Part part;  // unsimplified until the end
     Names names;
     std::set<std::uint32_t> ids;
     for (const Feature& feature : features) {
@@ -485,7 +528,13 @@ Part buildPart(const std::vector<Feature>& features) {
             throw FeatureError(feature.id, what != nullptr && *what != '\0' ? what : "unnamed failure");
         }
     }
-    return part;
+    try {
+        return simplify(part.shape, names);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw FeatureError(features.back().id, error.what());
+    }
 }
 
 }  // namespace atlas

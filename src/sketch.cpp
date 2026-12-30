@@ -7,15 +7,17 @@
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace atlas {
 namespace {
 
-constexpr double kTolerance = 1e-7;       // mm, or sine of an angle
+constexpr double kTolerance = 1e-7;       // mm
 constexpr double kSmallest = 1e-4;        // mm, shortest line and smallest radius
 constexpr double kLargest = 1e6;          // mm, coordinates and dimensions
-constexpr std::size_t kMaxItems = 10000;  // bounds the solver's dense matrices
+constexpr std::size_t kMaxEntities = 1000;     // bound the solver's dense matrices
+constexpr std::size_t kMaxConstraints = 2000;
 
 struct Vec2 {
     double x, y;
@@ -129,7 +131,10 @@ void checkReferences(const SketchConstraint& c, const Lookup& at) {
 
 // Independent of the solver, so that its claims are never taken on trust.
 double residual(const SketchConstraint& c, const Lookup& at) {
-    const auto sine = [&](Vec2 u, Vec2 v) { return std::fabs(cross(u, v)) / (length(u) * length(v)); };
+    // Angles count as the distance they open up over the longer line.
+    const auto opening = [](double product, Vec2 u, Vec2 v) {
+        return std::fabs(product) / std::min(length(u), length(v));
+    };
     switch (c.kind) {
         case ConstraintKind::Coincident: return length(at.point(c.b) - at.point(c.a));
         case ConstraintKind::Horizontal:
@@ -137,10 +142,13 @@ double residual(const SketchConstraint& c, const Lookup& at) {
             const Vec2 d = at.isPoint(c.a) ? at.point(c.b) - at.point(c.a) : along(at[c.a.entity]);
             return std::fabs(c.kind == ConstraintKind::Horizontal ? d.y : d.x);
         }
-        case ConstraintKind::Parallel: return sine(along(at[c.a.entity]), along(at[c.b.entity]));
+        case ConstraintKind::Parallel: {
+            const Vec2 u = along(at[c.a.entity]), v = along(at[c.b.entity]);
+            return opening(cross(u, v), u, v);
+        }
         case ConstraintKind::Perpendicular: {
             const Vec2 u = along(at[c.a.entity]), v = along(at[c.b.entity]);
-            return std::fabs(dot(u, v)) / (length(u) * length(v));
+            return opening(dot(u, v), u, v);
         }
         case ConstraintKind::Equal: {
             const Entity &a = at[c.a.entity], &b = at[c.b.entity];
@@ -351,10 +359,83 @@ std::vector<std::uint32_t> idsOf(const GCS::VEC_I& tags, const std::vector<Sketc
     return ids;
 }
 
+// Replaces `entities` with the solver's answer unless it is unusable, and says
+// whether that answer satisfies everything.
+bool attempt(std::vector<Entity>& entities, const std::vector<SketchConstraint>& constraints,
+             const std::optional<Drag>& pull, GCS::Algorithm algorithm) {
+    Problem problem(entities, constraints, pull);
+    const auto status = problem.system().solve(algorithm);
+    if (status != GCS::SolveStatus::Success && status != GCS::SolveStatus::Converged) {
+        return false;
+    }
+    problem.system().applySolution();
+    if (!acceptable(problem.values(), {})) {
+        return false;
+    }
+    entities = problem.values();
+    return acceptable(entities, constraints);
+}
+
+bool solveFrom(std::vector<Entity>& entities, const std::vector<SketchConstraint>& constraints) {
+    for (const GCS::Algorithm algorithm : {GCS::DogLeg, GCS::LevenbergMarquardt, GCS::BFGS}) {
+        std::vector<Entity> trial = entities;
+        if (attempt(trial, constraints, std::nullopt, algorithm)) {
+            entities = trial;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Moves every number by a repeatable amount, relative to the entity's size.
+std::vector<Entity> nudged(std::vector<Entity> entities, double step) {
+    double phase = 0.0;
+    for (Entity& e : entities) {
+        const double size = e.kind == EntityKind::Line ? length(along(e)) : e.v[2];
+        for (int i = 0; i < (e.kind == EntityKind::Line ? 4 : 3); ++i) {
+            phase += 2.399963;  // golden angle: no two neighbours move alike
+            e.v[i] += step * size * 0.5 * std::sin(phase);
+        }
+    }
+    return entities;
+}
+
+// Freedom and implied constraints at the solution. The solver counts equations
+// that look alike at this exact geometry. One is only implied if it still holds
+// after it is dropped and the sketch has moved.
+void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& constraints) {
+    if (constraints.empty()) {
+        for (const Entity& e : solution.entities) {
+            solution.degreesOfFreedom += e.kind == EntityKind::Line ? 4 : 3;
+        }
+        return;
+    }
+    GCS::VEC_I tags;
+    {
+        Problem problem(solution.entities, constraints, std::nullopt);
+        problem.system().getRedundant(tags);
+        solution.degreesOfFreedom = problem.system().dofsNumber();
+    }
+    for (const std::uint32_t id : idsOf(tags, constraints)) {
+        std::vector<SketchConstraint> others;
+        const SketchConstraint* dropped = nullptr;
+        for (const SketchConstraint& c : constraints) {
+            if (c.id == id) dropped = &c;
+            else others.push_back(c);
+        }
+        std::vector<Entity> moved = nudged(solution.entities, 1e-2);
+        if (solveFrom(moved, others) && residual(*dropped, Lookup(moved)) > 1e-5) {
+            solution.degreesOfFreedom = std::max(0, solution.degreesOfFreedom - 1);
+        } else {
+            solution.redundant.push_back(id);
+        }
+    }
+}
+
 }  // namespace
 
 void validateEntities(const std::vector<Entity>& entities) {
-    if (entities.size() > kMaxItems) {
+    if (entities.size() > kMaxEntities) {
         invalid("too many entities");
     }
     std::unordered_map<std::uint32_t, int> seen;
@@ -381,11 +462,15 @@ SketchSolution solveSketch(const std::vector<Entity>& entities,
                            const std::vector<SketchConstraint>& constraints,
                            const std::optional<Drag>& drag) {
     validateEntities(entities);
-    if (constraints.size() > kMaxItems) {
+    if (constraints.size() > kMaxConstraints) {
         invalid("too many constraints");
     }
     const Lookup at(entities);
+    std::unordered_set<std::uint32_t> ids;
     for (const SketchConstraint& c : constraints) {
+        if (c.id == 0 || !ids.insert(c.id).second) {
+            invalid("constraint " + std::to_string(c.id) + " has a reserved or repeated ID");
+        }
         checkReferences(c, at);
     }
     if (drag) {
@@ -397,56 +482,37 @@ SketchSolution solveSketch(const std::vector<Entity>& entities,
     }
 
     SketchSolution solution{entities, 0, {}};
-    {
-        // The diagnosis ignores a drag, which is not a real constraint.
-        Problem problem(entities, constraints, std::nullopt);
-        GCS::VEC_I tags;
-        problem.system().getConflicting(tags);
-        if (!tags.empty()) {
-            throw SketchConflict(idsOf(tags, constraints));
-        }
-        problem.system().getRedundant(tags);
-        solution.redundant = idsOf(tags, constraints);
-        solution.degreesOfFreedom = constraints.empty() ? 0 : problem.system().dofsNumber();
-    }
-    if (constraints.empty()) {
-        for (const Entity& e : entities) {
-            solution.degreesOfFreedom += e.kind == EntityKind::Line ? 4 : 3;
-        }
-    }
-
-    const auto attempt = [&](const std::vector<Entity>& from, const std::optional<Drag>& pull,
-                             GCS::Algorithm algorithm) {
-        Problem problem(from, constraints, pull);
-        const auto status = problem.system().solve(algorithm);
-        if (status != GCS::SolveStatus::Success && status != GCS::SolveStatus::Converged) {
-            return false;
-        }
-        problem.system().applySolution();
-        // A drag may stop short; the plain pass that follows sharpens it.
-        solution.entities = problem.values();
-        return acceptable(solution.entities, constraints);
-    };
-
     std::vector<Entity> start = entities;
+    bool solved = false;
     if (drag) {
-        if (attempt(start, drag, GCS::DogLeg)) {
-            return solution;
-        }
-        if (std::none_of(solution.entities.begin(), solution.entities.end(), degenerate)) {
-            start = solution.entities;
-        }
+        // A drag may stop short; the plain pass that follows sharpens it.
+        std::vector<Entity> pulled = entities;
+        solved = attempt(pulled, constraints, drag, GCS::DogLeg);
+        if (std::none_of(pulled.begin(), pulled.end(), degenerate)) start = pulled;
     }
-    if (acceptable(start, constraints)) {
-        solution.entities = start;
-        return solution;
+    solved = solved || acceptable(start, constraints) || solveFrom(start, constraints);
+    // Some starting geometry hides a solution: a level line cannot see how to
+    // become a sloping one. Step off it a little, then more.
+    for (const double step : {1e-3, 1e-2, 1e-1}) {
+        if (solved) break;
+        start = nudged(entities, step);
+        solved = solveFrom(start, constraints);
     }
-    for (const GCS::Algorithm algorithm : {GCS::DogLeg, GCS::LevenbergMarquardt, GCS::BFGS}) {
-        if (attempt(start, std::nullopt, algorithm)) {
-            return solution;
+    if (!solved) {
+        // Only now is a contradiction believable.
+        for (const double step : {1e-3, 0.0}) {
+            Problem problem(nudged(entities, step), constraints, std::nullopt);
+            GCS::VEC_I tags;
+            problem.system().getConflicting(tags);
+            if (!tags.empty()) {
+                throw SketchConflict(idsOf(tags, constraints));
+            }
         }
+        throw std::runtime_error("no sketch geometry satisfies these constraints");
     }
-    throw std::runtime_error("no sketch geometry satisfies these constraints");
+    solution.entities = start;
+    diagnose(solution, constraints);
+    return solution;
 }
 
 }  // namespace atlas

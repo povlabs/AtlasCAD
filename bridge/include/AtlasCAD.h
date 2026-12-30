@@ -136,8 +136,8 @@ typedef struct atlas_sketch_result {
 
 /*
  * Moves the entities so that every constraint holds within 1e-7 mm. drag may be
- * NULL. out_entities receives entity_count entities in input order and may be
- * the same array as entities. out_constraint_ids needs constraint_count
+ * NULL. out_entities receives entity_count entities in input order and may
+ * overlap entities. Constraint IDs must be unique and not 0. out_constraint_ids needs constraint_count
  * elements. On success it lists constraints that others already imply.
  *
  * ATLAS_ERROR_CONFLICT leaves out_entities alone, sets out_result and lists the

@@ -176,6 +176,30 @@ void testDrag() {
     CHECK(near(free.entities[0].v[2], 5) && free.degreesOfFreedom == 3);
 }
 
+// Geometry where the equations cannot see their own solution. Found by Codex.
+void testSingularStarts() {
+    const std::vector<Entity> level{line(1, 0, 0, 10, 0)};
+    const auto rules = [](double dx) {
+        return std::vector<SketchConstraint>{{1, ConstraintKind::Distance, whole(1), whole(1), 10},
+                                             {2, ConstraintKind::DistanceX, start(1), end(1), dx}};
+    };
+    const SketchSolution sloped = solveSketch(level, rules(8));
+    const double* v = sloped.entities[0].v;
+    CHECK(near(v[2] - v[0], 8) && near(std::fabs(v[3] - v[1]), 6));
+    CHECK(sloped.degreesOfFreedom == 2 && sloped.redundant.empty());
+    const SketchSolution flat = solveSketch(level, rules(10));
+    CHECK(flat.degreesOfFreedom == 2 && flat.redundant.empty());
+    CHECK(throws<SketchConflict>([&] { solveSketch(level, rules(11)); })
+          || throws<std::runtime_error>([&] { solveSketch(level, rules(11)); }));
+
+    // Long lines are held to the same distance as short ones.
+    const SketchSolution parallel = solveSketch({line(1, 0, 0, 2000, 0), line(2, 0, 5, 2000, 5.0001)},
+                                                {{1, ConstraintKind::Parallel, whole(1), whole(2), 0}});
+    const auto& e = parallel.entities;
+    const double opening = (e[0].v[3] - e[0].v[1]) * 1.0 - (e[1].v[3] - e[1].v[1]);
+    CHECK(near(opening, 0, 1e-6));
+}
+
 void testInvalidInput() {
     using Invalid = std::invalid_argument;
     const Rectangle r;
@@ -197,6 +221,7 @@ void testInvalidInput() {
     CHECK(throws<Invalid>(with({20, ConstraintKind::Coincident, start(1), start(1), 0})));
     CHECK(throws<Invalid>(with({20, static_cast<ConstraintKind>(99), whole(1), whole(1), 0})));
     CHECK(throws<Invalid>([] { solveSketch({circle(1, 0, 0, 1)}, {}, Drag{kOrigin, 1, 1}); }));
+    CHECK(throws<Invalid>(with({8, ConstraintKind::Distance, whole(1), whole(1), 5})));  // repeated ID
     const SketchSolution empty = solveSketch({}, {});
     CHECK(empty.entities.empty() && empty.degreesOfFreedom == 0);
 }
@@ -209,6 +234,7 @@ int main() {
         testConflictAndRedundancy();
         testRelations();
         testDrag();
+        testSingularStarts();
         testInvalidInput();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL unexpected: %s\n", error.what());

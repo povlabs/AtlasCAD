@@ -314,6 +314,8 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t en
             throw std::invalid_argument("unusable sketch arguments");
         }
         const std::vector<atlas::Entity> input = toEntities(entities, entity_count);
+        // A copy, because the output may overlap the input in any way.
+        std::vector<atlas_sketch_entity> staged(entities, entities + entity_count);
         std::vector<atlas::SketchConstraint> rules;
         for (std::uint64_t i = 0; i < constraint_count; ++i) {
             const atlas_sketch_constraint& c = constraints[i];
@@ -335,10 +337,9 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t en
         try {
             const atlas::SketchSolution solution = atlas::solveSketch(input, rules, pull);
             for (std::size_t i = 0; i < solution.entities.size(); ++i) {
-                atlas_sketch_entity out = entities[i];
-                std::copy_n(solution.entities[i].v, 4, out.v);
-                out_entities[i] = out;
+                std::copy_n(solution.entities[i].v, 4, staged[i].v);
             }
+            std::copy(staged.begin(), staged.end(), out_entities);
             finish(solution.redundant, solution.degreesOfFreedom);
         } catch (const std::invalid_argument&) {
             throw;
