@@ -246,7 +246,7 @@ final class EditorModel: ObservableObject {
     /// Opens the sketch of the current draft, which keeps its other settings, or
     /// of a feature.
     func editSketch(of id: UInt32) {
-        guard isLoaded, session == nil, !isMeasuring else { return }
+        guard isLoaded, session == nil, !isMeasuring, !isCommitting else { return }
         guard let feature = draft?.feature.id == id ? draft?.feature : document.feature(id),
               let start = draft ?? document.feature(id).map({ Draft(feature: $0, isNew: false, isChecked: true) })
         else { return }
@@ -454,7 +454,7 @@ final class EditorModel: ObservableObject {
     }
 
     func deleteFeature(_ id: UInt32) {
-        guard isLoaded, session == nil, !isMeasuring else { return }
+        guard isLoaded, session == nil, !isMeasuring, !isCommitting else { return }
         draft = nil
         showCommitted()
         var next = document

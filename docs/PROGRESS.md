@@ -1,14 +1,28 @@
 # Progress
 
-## 2026-12-30 · Release 0.1 in progress
+## 2026-12-31 · Release 0.1 ready for the owner's device test
 
-Authorized by [D7](DECISIONS.md). Claude wrote the code. Codex (`gpt-6.3-astra`) reviewed the core at `99d0099`, ran all 8 suites from its own clean tree and reproduced five defects: a face name outliving its face after a merge, valid dimensions called contradictory at a singular start, small cuts refused on large parts, corrupted overlapping buffers, and parallel lines outside the stated tolerance. Commit `8c238fb` fixes them, each with a regression test.
+Authorized by [D7](DECISIONS.md). Claude wrote the code and Codex (`gpt-6.3-astra`) reviewed it in four rounds. Codex ran its own builds and probes for the core and read the Swift code. It accepted commit `094c257` for the device test.
 
-| Check | Result |
+| Check at `094c257` | Result |
 | --- | --- |
-| Windows Debug, 8 suites, at `99d0099` | Passed |
-| Windows Release, sketch, part, bridge, fixture, mesh and STEP, at `8c238fb` | Passed |
-| Apple type check of app, tests and shaders, at `322cd36` | Passed |
+| Hosted run [52858771404](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52858771404), Xcode 16.4 | Passed: type check, XCFramework, unsigned app, tests, screenshots |
+| XCTest, Debug, iPad simulator, iOS 18.5, Metal validation on | 41 passed, 0 failed |
+| Windows Release, 7 suites (all but pipeline) | Passed |
+| Windows Debug, sketch, part and bridge | Passed. All 8 suites passed at `8c238fb` plus the group solver. |
+| Unsigned app | 7,938,502 bytes, SHA-256 `4c5ee93279564157d7ad7803597a71d1bfe6620e70ace139b48372fc1105139a` |
+
+Defects that review or the simulator found before release, all fixed with regression tests unless noted:
+
+- A face name could outlive its face after two features merged, so a sketch could move to another face.
+- Solvable dimensions were called contradictory at a level start, and freedom depended on size.
+- Solving one shape nudged unrelated ones, and dragging was slow in large sketches. On Windows Release a drag with 340 lines now takes under 3 ms.
+- Small cuts on large parts were refused.
+- An unreadable file could be edited and overwritten, a failed save still counted as done, and a file changed elsewhere was replaced.
+- A cancelled preview could return to the screen. The simulator test reproduced this one.
+- Two quick deletions could cancel each other. Guarded after `094c257`, without a test of its own.
+
+Not verified: anything on the iPad itself, Apple Pencil, frame times, parts with hundreds of steps, and STEP exchange with another CAD program. Only one body, and sketches of lines and circles, are supported.
 
 ## 2026-12-30 · Phase 2 in progress
 
