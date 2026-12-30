@@ -10,6 +10,7 @@ permissions:
 
 concurrency:
   group: apple
+  cancel-in-progress: false
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
