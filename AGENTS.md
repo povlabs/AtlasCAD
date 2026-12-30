@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 approved under D1 in `docs/DECISIONS.md`. Limit implementation to the Windows portable proof in `docs/TASKS.md`. Stop before Phase 2 for Product Owner review.
+Phase 1 portable proof complete under D1 in `docs/DECISIONS.md`. Stop before Phase 2 for Product Owner review. Record any new authorization before proceeding.
 
 ## Source of truth
 

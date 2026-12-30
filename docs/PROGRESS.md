@@ -29,6 +29,21 @@ Passed in both configurations. The STEP artifact is 18,977 bytes. Codex inspecte
 
 Passed in both configurations. Each pipeline run compared ten independent processes for counts, surface types and volume rounded to six decimal places. Injected invalid geometry, missing or broken input, timeout, invalid paths, symlink, locked and read-only targets all exercised failure paths. The original model and pre-existing output survived the tested failures. Killing the wrapper itself can leave a temporary sibling. Concurrent writers and hostile input are outside this proof.
 
+### P1.6 · Independent acceptance
+
+Accepted on Windows at implementation commit `30e962d`. Codex checked the staged changes, rebuilt from fresh application directories against cached OCCT and inspected the CTest logs. No UI, Apple SDK or platform file API is used by the geometry core. The executable uses a Windows wide-character entry point for Unicode arguments. The lock test uses Windows PowerShell.
+
+From the [documented x64 shell](DEVELOPMENT_SETUP.md) with the temporary A drive active, run `.\tools\test-proof.ps1 -Configuration Release -BuildDir build/review-Release` and the equivalent Debug command with `build/review-Debug`. Logs are local under each build's `Testing/Temporary/LastTest.log`. Both runs passed smoke, fixture, mesh, STEP and pipeline with no skipped subchecks. Each reader then verified the opposite build's STEP artifact through the original Unicode path after the drive mapping was removed.
+
+| Configuration | Clean CTest | Time | Executable | 23 OCCT DLLs | Make time and peak working set | Verify time and peak working set |
+| --- | --- | --- | --- | --- | --- | --- |
+| Release | 5/5 | 10.14 s | 125,440 B | 38,341,120 B | 178 ms, 21,073,920 B | 156 ms, 19,480,576 B |
+| Debug | 5/5 | 14.58 s | 408,576 B | 84,868,096 B | 430 ms, 33,689,600 B | 272 ms, 29,523,968 B |
+
+Timing and peak working set are single observations of separate CLI processes with startup, sampled via Windows Process.PeakWorkingSet64. Build activity overlapped measurement. These figures are not performance targets. The first profiling harness failed to capture an exit code, so Codex repeated measurements retaining the process handle. Generated STEP files and caches stay outside Git.
+
+**Stop here.** Phase 2 requires separate approval. No Swift bridge, Apple compilation, device deployment or rendering was attempted. Both readers use the same OCCT release. Interoperability with another CAD engine remains unverified.
+
 ## 2026-12-30 · Phase 0 feasibility review
 
 **Historical status** Research completed before the [owner decision](DECISIONS.md). These observations predate the Phase 1 builds.

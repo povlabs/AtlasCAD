@@ -1,6 +1,6 @@
 # Decision log
 
-**2026-12-30 · Phase 1.** D1 approved for the portable proof. Later phases and deferred choices remain outside this authorization.
+**2026-12-30 · Phase 1 complete.** D1 approved for the portable proof. Later phases and deferred choices remain outside this authorization.
 
 ## D0 · Product constraints · given
 
@@ -8,7 +8,7 @@ The Product Owner requires native, offline iPadOS operation, local exact B-Rep s
 
 ## D1 · Portable proof and Apple direction · approved
 
-Recommend a Windows-first C++17 experiment against pinned upstream OCCT using MSVC, CMake and CTest. Keep the proposed Apple path open through a small C interface, Swift, SwiftUI, UIKit and a MetalKit viewport. [Architecture and primary evidence](ARCHITECTURE.md) compare options. [Tasks](TASKS.md) limit the requested implementation to Phase 1. Phase 2 would test device viability before investing in sketching.
+Use a Windows-first C++17 experiment against pinned upstream OCCT using MSVC, CMake and CTest. Keep the proposed Apple path open through a small C interface, Swift, SwiftUI, UIKit and a MetalKit viewport. [Architecture and primary evidence](ARCHITECTURE.md) compare options. [Tasks](TASKS.md) limit the requested implementation to Phase 1. Phase 2 would test device viability before investing in sketching.
 
 - **Defer OCCTSwift** despite active releases and broad coverage. Its patched binary could differ from the Windows kernel. Reconsider if building upstream for Apple proves expensive and source, patch, license and device tests pass.
 - **Defer direct Swift exposure of OCCT** because the application would have to manage C++ lifetimes, exception containment and imported API changes. Objective-C++ remains an Apple-side fallback.

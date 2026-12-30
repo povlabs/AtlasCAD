@@ -12,7 +12,9 @@ The [D1 decision](DECISIONS.md) authorizes Phase 1. Claude Code is the implement
 | D · Host and deployment | Windows tool discovery and Apple documentation | x64 tools resolve. Apple gates remain open. |
 | E · Architecture | Ownership, Swift boundary, MetalKit, selection and failure paths | Proposal ready for review. |
 
-## Phase 1 · Acceptance order
+## Phase 1 · Accepted on Windows
+
+P1.1 through P1.6 passed. See the [verification record](PROGRESS.md). The following criteria remain regression requirements.
 
 **Deliverable** A local command-line proof with reproducible tests and a STEP artifact. No app, UI, Swift package, solver, document format or GPU implementation. Use the same [fixture, measurements and tolerances](TEST_STRATEGY.md) throughout.
 

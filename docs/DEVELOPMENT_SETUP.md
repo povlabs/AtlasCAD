@@ -1,6 +1,6 @@
 # AtlasCAD Development Setup
 
-**Status** Phase 0 proposal, pending Product Owner approval. No project build commands exist. No dependencies were installed and no product builds were run.
+**Scope** Phase 1 portable command-line proof. See [progress](PROGRESS.md) for verified runs.
 
 ## Verified Windows host
 
@@ -32,9 +32,37 @@ ninja --version
 
 The session-only PATH change lets the developer shell find its own copy of `vswhere`. The target should be `x64`. MinGW can remain visible on PATH. Do not mix its libraries with MSVC binaries, since their C++ ABIs differ. Build all C++ dependencies with a compatible toolset, architecture and runtime, and use a fresh build directory after changing compilers.
 
-## Proposed portable proof
+## Build and test the portable proof
 
-Subject to approval, use C++17, [CMake with MSVC](https://learn.microsoft.com/en-us/cpp/build/cmake-projects-in-visual-studio), [CTest](https://cmake.org/cmake/help/latest/manual/ctest.1.html) and [OCCT V8_0_2](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2). See the [OCCT build guide](https://dev.opencascade.org/doc/overview/html/build_upgrade__building_occt.html).
+Use C++17, [CMake with MSVC](https://learn.microsoft.com/en-us/cpp/build/cmake-projects-in-visual-studio), [CTest](https://cmake.org/cmake/help/latest/manual/ctest.1.html) and [OCCT V8_0_2](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2). CMake 3.25 or newer is required. Run the following in the developer environment above. Use a short ASCII checkout path. For a path containing non-ASCII characters, the following optional mapping assumes drive A is unused.
+
+```powershell
+# Start in the repository root
+if (Test-Path A:\) { throw 'Choose an unused drive letter' }
+subst.exe A: "$PWD"
+if ($LASTEXITCODE -ne 0) { throw 'Drive mapping failed' }
+Push-Location A:\
+```
+
+Keep the same absolute path on later builds. Generated OCCT headers reference the source directory. Use a fresh cache when changing paths or toolsets. The first dependency build fetches the source archive, verifies its SHA-256 and compiles the required toolkits. Both configurations can reuse the same extracted source. On subsequent runs add `-Offline` to prevent network access. The script trusts an existing extracted directory after checking its version. Use a fresh source directory for provenance checks.
+
+```powershell
+.\tools\build-occt.ps1 -Configuration Release
+.\tools\test-proof.ps1 -Configuration Release
+.\tools\build-occt.ps1 -Configuration Debug -Offline
+.\tools\test-proof.ps1 -Configuration Debug
+```
+
+The dependency build uses up to seven concurrent jobs. Lower `-Jobs` on memory-constrained hosts. The proof script configures Ninja, builds, runs CTest, then writes a verified `fixture.step` to `build/atlas-Release` or `build/atlas-Debug`. That name is reserved for generated output and may be replaced. To repeat from a clean application build, supply a new directory, for example `-BuildDir build/review-Release`. The OCCT binaries stay cached. Use `ctest --test-dir build/atlas-Release -V` for detailed test output, including any skipped checks.
+
+The export wrapper runs the proof twice, first to stage the exact B-Rep and then to re-read it in a fresh process. Only successful validation permits renaming the sibling file over the destination. The adapter limits inputs to 8 MiB, one solid and millimetre units. This fixture verifier is for trusted test data. It is not a general file importer.
+
+When finished, release only the mapping created above. Remap the same letter before reusing those builds.
+
+```powershell
+Pop-Location
+subst.exe A: /D
+```
 
 ## Windows limits
 

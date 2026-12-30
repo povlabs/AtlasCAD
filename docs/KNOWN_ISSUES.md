@@ -6,9 +6,9 @@ OCCT 8.0.2 [gp_Trsf::Invert](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_
 
 ## Risk register
 
-See [progress](PROGRESS.md) for completed checks. Future work must distinguish the small reference case from general product readiness.
+See [progress](PROGRESS.md) for completed checks. R1 is resolved for the pinned Windows configuration. The Phase 1 checks for R2, R3, R9 and R10 passed for the reference fixture. General modelling, import isolation and device behaviour remain open.
 
-| ID | Open risk and consequence | Test or retirement condition | Gate |
+| ID | Risk and consequence | Test or retirement condition | Gate |
 | --- | --- | --- | --- |
 | R1 | MSVC is present but this OCCT version may need newer tooling or extra packages. STEP transitively links visualization toolkits. | Build from a clean directory, inspect cache and linker output, inventory runtime resources, dependencies and size. Rebuild offline from cached inputs. | P1.1 |
 | R2 | A successful Boolean can give an invalid or unintended body. Release flags may disable checks. | Inspect flags, validate against independent analytic properties and run negative cases in Debug and Release. | P1.2–5 |
