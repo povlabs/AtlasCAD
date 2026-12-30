@@ -41,6 +41,12 @@ For each platform the script checks the following before it replaces an earlier 
 
 Work happens in a private `build/apple/.staging.*` directory, removed on exit. On failure the earlier framework stays in place. Compiled objects are kept per SDK and Xcode build under `build/apple`.
 
+## Hosted Mac and Sideloadly
+
+[The Apple workflow](../.github/workflows/apple.yml) runs the steps on this page on a GitHub-hosted Mac, for work without a Mac of our own. Start it by hand from the Actions tab or with `gh workflow run apple.yml`. It type-checks first with [typecheck.sh](../tools/apple/typecheck.sh), then builds the core, an unsigned app with [package-ipa.sh](../tools/apple/package-ipa.sh) and the simulator tests. The compiled OCCT is cached between runs.
+
+Download the `AtlasCAD-unsigned-ipa` artifact, unzip it, and install `AtlasCAD.ipa` from Windows with Sideloadly over USB. The iPad needs Developer Mode on, and the developer trusted under Settings, General, VPN & Device Management. With a free Apple ID the app stops opening after 7 days until it is installed again. Sideloadly is a third-party tool that receives the Apple ID credentials.
+
 ## Simulator tests
 
 ```bash

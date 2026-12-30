@@ -2,6 +2,12 @@
 
 **2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
 
+## D6 · Hosted Mac builds and Sideloadly · approved
+
+On 2026-12-30 the Product Owner chose to build on GitHub's hosted Macs and to install with Sideloadly from Windows. The code goes to a private repository. [The workflow](../.github/workflows/apple.yml) starts by hand, because a free account includes only about 193 macOS minutes a month ($12 at $0.062 per minute, checked 2026-12-30). It produces simulator results and an unsigned app. Sideloadly signs that app with the owner's Apple ID, which expires after 7 days on a free account.
+
+This route cannot run XCTest or capture a Metal frame on the iPad. Those parts of P2.4 still need a Mac or an owner decision to change the gate. Simulator results do not count as device evidence.
+
 ## D5 · Claude takes over all agent roles · approved
 
 On 2026-12-30 Codex reached its usage limit during P2 review. The Product Owner replied “direkt her şeyi claude üstünden devam ettir o zaman” (continue everything directly through Claude). Claude Code Opus 5.6 now also coordinates, reviews, verifies, commits and updates these documents. This replaces the Codex role in D4 and leaves the Phase 2 scope and evidence requirements unchanged.
