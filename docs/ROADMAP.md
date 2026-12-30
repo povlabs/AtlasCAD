@@ -1,6 +1,6 @@
 # AtlasCAD Roadmap
 
-**Status** Phases 0 and 1 complete. Phase 2 awaits Product Owner approval. See [progress](PROGRESS.md) for execution evidence.
+**Status** Phases 0 and 1 complete. Phase 2 authorized under D4. See [progress](PROGRESS.md) for execution evidence.
 
 **Gates** Each later phase starts only after the earlier exit tests are reviewed and accepted and the next milestone is authorized.
 

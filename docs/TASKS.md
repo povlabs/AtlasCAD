@@ -1,6 +1,6 @@
 # Task register
 
-The [D1 decision](DECISIONS.md) authorizes Phase 1. Claude Code is the implementation engineer. Codex assigns each task separately and independently reruns its checks before acceptance. See [progress](PROGRESS.md) for results.
+The [D4 decision](DECISIONS.md) authorizes Phase 2. Claude Code Opus 5.6 implements software and corrections. Codex assigns each task separately and independently reruns its checks before acceptance. See [progress](PROGRESS.md) for results.
 
 ## Phase 0 · Research complete
 
@@ -29,6 +29,13 @@ P1.1 through P1.6 passed. See the [verification record](PROGRESS.md). The follow
 
 **Exit** All six rows pass, including negative tests, with evidence in [progress](PROGRESS.md). A Windows pass establishes only portable-core behaviour. Stop for review if the pin or architecture proves unsuitable. Do not silently substitute a different kernel.
 
-## First Phase 2 experiment · outside this authorization
+## Phase 2 · Native iPad proof
+
+| Task | Required evidence |
+| --- | --- |
+| P2.1 · Portable bridge | A C consumer exercises the guarded ABI in Release and Debug, including failure handling, storage lifetime, mesh and STEP round trip. Phase 1 tests remain green. |
+| P2.2 · Apple packaging | Produce separate device and simulator arm64 archives and a usable XCFramework from the same pinned source. Build the app in Xcode and run the simulator XCTest suite. |
+| P2.3 · Native viewport | Render the real fixture, exercise camera gestures, verify export and reload, fail safely and run the frame measurement on Apple hardware. |
+| P2.4 · Device acceptance | Record signed installation on a named iPad, offline cold launch, physical-device tests, exact checks, Metal capture and validation, memory, median and p95 frame time over 30 seconds. |
 
 Build the same core for Apple simulator and device, connect the proposed guarded interface and show the cut body in a signed MTKView app on the owner's iPad. Run the exact checks, display the through-hole with correct depth and winding, orbit, pan, zoom and export and reopen STEP without network access. Capture a device frame, record frame times and memory, check Metal validation output and compare geometry with Phase 1. This completes the end-to-end rendering proof.

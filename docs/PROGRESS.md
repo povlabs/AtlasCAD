@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-30 · Phase 2 in progress
+
+The Product Owner authorized [D4](DECISIONS.md). Codex assigned the C bridge, Apple packaging and Metal viewport to Claude Code Opus 5.6 through T3. Separate agents own disjoint file sets. No linked Mac was listed. T3 reported agent device access disabled. Windows validation cannot close the [device gates](TASKS.md).
+
 ## 2026-12-30 · Phase 1 portable proof
 
 D1 authorized P1.1–P1.6. Claude wrote the build helper, initial CMake target, smoke test, geometry and mesh code, STEP adapter, proof executable, export driver, tests and verification helper via T3. Codex integrated the targets, reviewed the implementation and reran validation. Work on disjoint source files overlapped kernel compilation.
@@ -42,7 +46,7 @@ From the [documented x64 shell](DEVELOPMENT_SETUP.md) with the temporary A drive
 
 Timing and peak working set are single observations of separate CLI processes with startup, sampled via Windows Process.PeakWorkingSet64. Build activity overlapped measurement. These figures are not performance targets. The first profiling harness failed to capture an exit code, so Codex repeated measurements retaining the process handle. Generated STEP files and caches stay outside Git.
 
-**Stop here.** Phase 2 requires separate approval. No Swift bridge, Apple compilation, device deployment or rendering was attempted. Both readers use the same OCCT release. Interoperability with another CAD engine remains unverified.
+At the Phase 1 checkpoint no Swift bridge, Apple compilation, device deployment or rendering had been attempted. Both readers use the same OCCT release. Interoperability with another CAD engine remains unverified.
 
 ## 2026-12-30 · Phase 0 feasibility review
 
