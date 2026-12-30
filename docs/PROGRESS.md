@@ -25,6 +25,10 @@ Passed in both configurations. Seven face buffers contain 170 vertices and 160 t
 
 Passed in both configurations. The STEP artifact is 18,977 bytes. Codex inspected the AP214 exchange structure, millimetre unit, solid entity and cylindrical surface. The exporter writes to a sibling file, starts a fresh reader for all exact checks and then replaces the destination. The adapter rejects malformed, truncated, oversized, multiple-root and non-mm inputs. After review Claude reduced the read buffer to file size plus one byte, retaining the 8 MiB limit. Codex rebuilt and retested.
 
+### P1.5 · Failure and repeatability checks
+
+Passed in both configurations. Each pipeline run compared ten independent processes for counts, surface types and volume rounded to six decimal places. Injected invalid geometry, missing or broken input, timeout, invalid paths, symlink, locked and read-only targets all exercised failure paths. The original model and pre-existing output survived the tested failures. Killing the wrapper itself can leave a temporary sibling. Concurrent writers and hostile input are outside this proof.
+
 ## 2026-12-30 · Phase 0 feasibility review
 
 **Historical status** Research completed before the [owner decision](DECISIONS.md). These observations predate the Phase 1 builds.

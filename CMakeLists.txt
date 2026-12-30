@@ -77,9 +77,13 @@ if(BUILD_TESTING)
   add_test(NAME fixture COMMAND atlas_fixture_test)
   add_test(NAME mesh COMMAND atlas_mesh_test)
   add_test(NAME step COMMAND atlas_step_test "${CMAKE_CURRENT_BINARY_DIR}")
+  add_test(NAME pipeline COMMAND "${CMAKE_COMMAND}"
+    "-DPROGRAM=$<TARGET_FILE:atlas_proof>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline.cmake")
   set_tests_properties(occt_smoke fixture mesh step PROPERTIES TIMEOUT 60)
+  set_tests_properties(pipeline PROPERTIES TIMEOUT 300)
   if(WIN32)
-    set_property(TEST occt_smoke fixture mesh step PROPERTY
+    set_property(TEST occt_smoke fixture mesh step pipeline PROPERTY
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
   endif()
 endif()
