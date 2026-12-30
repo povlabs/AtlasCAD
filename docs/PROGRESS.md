@@ -11,6 +11,12 @@ D1 authorized P1.1–P1.6. Claude wrote the build helper, initial CMake target, 
 - The [setup commands](DEVELOPMENT_SETUP.md) reproduce this configuration. Codex drove the initial dependency builds directly with the same four Ninja targets and seven workers. The offline Release helper reused that build. Separate negative checks rejected a missing offline archive and an incorrect SHA-256.
 - Passed. Both kernel builds completed 4,262 Ninja steps from separate clean directories. Codex built the staged standalone smoke target and ran CTest independently in each configuration. Release and Debug each passed 1/1, exercising a cut, tessellation and in-memory STEP round trip.
 
+### P1.2 · Exact geometry
+
+Passed in both configurations. One solid, one shell, 7 faces, 9 wires, 15 edges and 10 vertices. Six planes and one radius 5 mm cylindrical wall. Volume 22,429.203673 mm³. Extents, point classifications, original box integrity and invalid radii passed.
+
+The first standalone link lacked TKGeomBase for GProp. The first run failed when a test tried to attach a loose face to a solid, which OCCT refuses. Claude replaced that setup with a free edge and an extra shell face, retained the external free-face test and checked Boolean warnings. Codex reran the corrected suite.
+
 ## 2026-12-30 · Phase 0 feasibility review
 
 **Historical status** Research completed before the [owner decision](DECISIONS.md). These observations predate the Phase 1 builds.
