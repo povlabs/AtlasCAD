@@ -12,7 +12,8 @@ trap 'rm -rf "${work:?}"' EXIT
 
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 platform="$(xcrun --sdk iphonesimulator --show-sdk-platform-path)"
-common=(-swift-version 5 -sdk "$sdk" -target arm64-apple-ios17.0-simulator
+# DEBUG as in the test configuration.
+common=(-swift-version 5 -D DEBUG -sdk "$sdk" -target arm64-apple-ios17.0-simulator
   -module-cache-path "$work/cache" -I "$ROOT/bridge/include")
 
 app=()

@@ -126,7 +126,9 @@ final class KernelTests: XCTestCase {
         let document = try Demo.flange()
         let built = try await service.build(document)
         let mesh = try XCTUnwrap(built)
-        let expected = 80 * 50 * 12 + Double.pi * (18 * 18 * 18 - 10 * 10 * 30 - 2 * 4 * 4 * 12)
+        // Plate, boss, bore through both, two bolt holes through the plate.
+        let boss: Double = 18 * 18 * 18, bore: Double = 10 * 10 * 30, bolts: Double = 2 * 4 * 4 * 12
+        let expected: Double = 48_000 + Double.pi * (boss - bore - bolts)
         XCTAssertEqual(mesh.volume, expected, accuracy: 1e-6 * expected)
         XCTAssertEqual(mesh.faces.count, mesh.faceCount)
 
