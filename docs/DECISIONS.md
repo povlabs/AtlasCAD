@@ -1,6 +1,12 @@
 # Decision log
 
-**2026-12-30 · Phase 1 complete.** D1 approved for the portable proof. Later phases and deferred choices remain outside this authorization.
+**2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval.
+
+## D4 · Native iPad proof and implementation ownership · approved
+
+On 2026-12-30 the Product Owner replied “go” to the Phase 2 request and specified Claude Code Opus 5.6 for implementation. Delegate all software changes and fixes to T3 `claudeAgent` with `claude-opus-5-6`. Codex coordinates, reviews, verifies and records results. Stop if that model is unavailable.
+
+Phase 2 covers the guarded C interface, Apple build and packaging, Swift and Metal viewport, and offline testing on a signed physical iPad. Acceptance requires device evidence under the roadmap. Phase 3, paid services and distribution remain outside scope.
 
 ## D0 · Product constraints · given
 

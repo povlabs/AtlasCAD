@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 portable proof complete under D1 in `docs/DECISIONS.md`. Stop before Phase 2 for Product Owner review. Record any new authorization before proceeding.
+Phase 2 authorized under D4 in `docs/DECISIONS.md`. Stop before Phase 3. Record device results only when verified.
 
 ## Source of truth
 
@@ -35,7 +35,7 @@ Consult these project references as applicable.
 
 - The human Product Owner decides product direction and approvals.
 - Codex is the permanent PM, Lead Architect, Technical Director and independent reviewer.
-- Claude Code, run through T3 `claudeAgent`, is the lead engineer and does most implementation.
+- Claude Code via T3 `claudeAgent`, model `claude-opus-5-6`, writes all software and fixes. No model substitution without owner approval.
 
 ## Workflow
 
