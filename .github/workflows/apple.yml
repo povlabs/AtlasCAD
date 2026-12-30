@@ -4,6 +4,11 @@ name: Apple
 
 on:
   workflow_dispatch:
+    inputs:
+      clean:
+        description: Compile OCCT from scratch instead of using the cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +47,7 @@ jobs:
 
       - name: Restore the OCCT build
         id: restore
+        if: ${{ !inputs.clean }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -49,12 +55,10 @@ jobs:
             build/apple/iphoneos*
             build/apple/iphonesimulator*
           key: occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-full
-          # The last key reuses objects built by an earlier version of the script.
-          # CMake rebuilds what changed options affect. Delete the caches to
-          # force a clean build.
+          # Never fall back to another version of the script: a restored CMake
+          # cache would keep options that the script no longer sets.
           restore-keys: |
             occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-
-            occt-${{ steps.env.outputs.xcode }}-
 
       - name: Build AtlasCADCore.xcframework
         id: core
@@ -108,8 +112,10 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/apple/DerivedData-simulator/Build/Products/Debug-iphonesimulator/AtlasCAD.app
-          xcrun simctl launch "$UDID" org.atlascad.proof
+          pid="$(xcrun simctl launch "$UDID" org.atlascad.proof | awk '{ print $NF }')"
           sleep 8
+          # Simulator apps are host processes, so a crash is visible here.
+          kill -0 "$pid" || { echo 'error: the app is no longer running' >&2; exit 1; }
           mkdir -p build/apple/results
           xcrun simctl io "$UDID" screenshot build/apple/results/simulator.png
 

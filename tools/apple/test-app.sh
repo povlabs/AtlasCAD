@@ -78,7 +78,8 @@ fi
 mkdir -p "$OUT/results"
 result="$(mktemp -d "$OUT/results/$kind-$(date +%Y%m%d-%H%M%S)-XXXXXX")/AtlasCAD.xcresult"
 status=0
-xcodebuild test-without-building "${args[@]}" -resultBundlePath "$result" || status=$?
+# xcodebuild strips the prefix. A Metal validation error then aborts the test.
+TEST_RUNNER_MTL_DEBUG_LAYER=1 xcodebuild test-without-building "${args[@]}" -resultBundlePath "$result" || status=$?
 [ -d "$result" ] || die "no result bundle was written (xcodebuild exit $status)"
 
 summary="$(xcrun xcresulttool get test-results summary --path "$result")"

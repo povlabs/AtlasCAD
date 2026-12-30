@@ -17,17 +17,17 @@ The C consumer covers normals, winding, index bounds, buffer capacities, a STEP 
 
 ### P2.2 · Apple packaging
 
-Built and tested on a hosted Mac, see below. **Acceptance waits for review of the coordinator's own changes.** Before that run, on Windows, both scripts parsed, their pin and SHA-256 matched `build-occt.ps1`, their toolkit list matched the 23 DLLs of the Windows build, and OCCT's CMake selected UIKit and disabled desktop OpenGL for iOS. The author also ran the scripts against stubbed Apple tools, including failure paths. See the [Apple guide](APPLE_SETUP.md).
+Built and tested on a hosted Mac, see below. **Acceptance waits for a hosted build from scratch.** Before that run, on Windows, both scripts parsed, their pin and SHA-256 matched `build-occt.ps1`, their toolkit list matched the 23 DLLs of the Windows build, and OCCT's CMake selected UIKit and disabled desktop OpenGL for iOS. The author also ran the scripts against stubbed Apple tools, including failure paths. See the [Apple guide](APPLE_SETUP.md).
 
 ### P2.3 · Native viewport
 
 Compiled, and all 24 XCTests passed on a simulator, see below. **Not accepted** until touch, frame times and offline use are checked on the iPad. The app reopens the saved STEP file or builds the block, draws it with Metal, supports orbit, pan, zoom and reset, replaces the saved file only after the staged copy passes every exact check, and records a 30 second orbit.
 
-The coordinating thread read all sources and made two corrections: the Info.plist keys that expose the STEP file in the Files app, and static references in the renderer's initializer that might not have compiled. Another agent still has to review those two. As a separate check it ported the camera, outline and shader formulas to a throwaway C++ rasteriser fed by the real bridge. The default view showed the three expected faces and the bore wall. From straight above, the bore showed the background. Outlines measured 422.752 mm against 360 + 20π = 422.832 mm, the difference being the chords of the rims. This checks the formulas and winding, not the Swift or Metal code.
+The coordinating thread read all sources and made three corrections: the Info.plist keys that expose the STEP file in the Files app, static references in the renderer's initializer that might not have compiled, and a GPU buffer copy that the Swift compiler had warned about. A separate Claude agent reviewed and accepted all three. As a separate check it ported the camera, outline and shader formulas to a throwaway C++ rasteriser fed by the real bridge. The default view showed the three expected faces and the bore wall. From straight above, the bore showed the background. Outlines measured 422.752 mm against 360 + 20π = 422.832 mm, the difference being the chords of the rims. This checks the formulas and winding, not the Swift or Metal code.
 
 ### Hosted Mac results
 
-Run [52797910787](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52797910787) at commit `9d36d39`, on a GitHub-hosted M1 Mac with macOS 15 and Xcode 16.4 (16F6).
+Run [52797910787](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52797910787) at commit `9d36d39`, on a GitHub-hosted virtual Mac (Apple M2 Pro) with macOS 15 and Xcode 16.4 (16F6).
 
 | Check | Result |
 | --- | --- |
@@ -39,6 +39,8 @@ Run [52797910787](https://github.com/HozaktasGG/AtlasCAD/actions/runs/5279791078
 | Screenshot of the running app in the simulator | Drilled block with correct faces, bore wall and outlines, 40 × 30 × 20 mm, 22,429.204 mm³ |
 
 Two earlier runs failed and led to fixes. The first looked for OCCT headers in `inc`, which only Windows uses. The second passed all 24 tests, but the script misread the count, and the app check found that Xcode had not written the Files app keys, which now come from a real plist. The XCFramework and app use the same OCCT pin as Windows. The Metal validation layer was not enabled in these tests.
+
+A separate Claude agent reviewed the coordinator's workflow, scripts and fixes and accepted them. It corrected two statements in this section and found three latent weaknesses, since fixed as it proposed: a cache fallback that could keep removed build options, a check that could fail on a good app, and a screenshot step that could not notice a crash. It also noted that no run had compiled everything from scratch, because the device and simulator objects came from two runs.
 
 ### Open gate
 

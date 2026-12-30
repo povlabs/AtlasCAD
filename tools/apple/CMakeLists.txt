@@ -3,7 +3,7 @@ project(AtlasCADCore LANGUAGES CXX)
 
 # Portable core plus guarded C bridge as one static library for a single iOS
 # platform. Driven by build-core.sh, which supplies the toolchain settings and
-#   -DOCCT_INCLUDE_DIR=<the "inc" directory of a matching OCCT build>
+#   -DOCCT_INCLUDE_DIR=<the header directory of a matching OCCT build>
 
 set(OCCT_INCLUDE_DIR "" CACHE PATH "OCCT header directory")
 if(NOT IOS)

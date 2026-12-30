@@ -18,7 +18,8 @@ xcodebuild build -project "$ROOT/apple/AtlasCAD.xcodeproj" -scheme AtlasCAD \
 
 app="$OUT/DerivedData-ipa/Build/Products/Release-iphoneos/AtlasCAD.app"
 [ "$(xcrun lipo -archs "$app/AtlasCAD" | tr -d '[:space:]')" = arm64 ] || die 'the app is not arm64'
-xcrun otool -l "$app/AtlasCAD" | grep -Eq 'platform (2|IOS)$' || die 'the app is not an iOS device build'
+# Not grep -q: leaving early can fail otool with SIGPIPE under pipefail.
+xcrun otool -l "$app/AtlasCAD" | grep -E 'platform (2|IOS)$' >/dev/null || die 'the app is not an iOS device build'
 [ -s "$app/default.metallib" ] || die 'the app has no compiled shaders'
 for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
   [ "$(plutil -extract "$key" raw -o - "$app/Info.plist")" = true ] \
