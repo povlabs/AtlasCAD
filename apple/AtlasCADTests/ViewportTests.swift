@@ -87,6 +87,63 @@ final class CameraTests: XCTestCase {
     }
 }
 
+/// The camera as sketching and picking use it.
+final class SketchCameraTests: XCTestCase {
+    private let size = CGSize(width: 1000, height: 700)
+
+    func testFacingAPlaneShowsItsAxesUpright() throws {
+        let mesh = try KernelModel.drilledBox().snapshot()
+        let planes = [SketchPlane.xy, .xz, .yz].compactMap(KernelModel.basePlane)
+        XCTAssertEqual(planes.count, 3)
+        for plane in planes {
+            var camera = OrbitCamera(radius: 40)
+            camera.frame(center: plane.origin, radius: 40)
+            camera.face(plane)
+            let origin = try XCTUnwrap(camera.project(plane.world(.zero), viewport: size))
+            let right = try XCTUnwrap(camera.project(plane.world(SIMD2(5, 0)), viewport: size))
+            let up = try XCTUnwrap(camera.project(plane.world(SIMD2(0, 5)), viewport: size))
+            XCTAssertGreaterThan(right.x, origin.x + 1)
+            XCTAssertEqual(right.y, origin.y, accuracy: 1e-6)
+            XCTAssertLessThan(up.y, origin.y - 1)
+            XCTAssertEqual(up.x, origin.x, accuracy: 1e-6)
+
+            let there = SIMD2(7.25, -3.5)
+            let point = try XCTUnwrap(camera.project(plane.world(there), viewport: size))
+            let back = try XCTUnwrap(camera.intersect(plane, at: point, viewport: size))
+            XCTAssertLessThan(simd_distance(back, there), 1e-9)
+        }
+        XCTAssertNil(mesh.face(0))
+    }
+
+    func testPickingFindsTheVisibleFace() throws {
+        let document = try Demo.flange()
+        let mesh = try KernelModel.build(document).snapshot()
+        var camera = OrbitCamera(radius: mesh.radius)
+        camera.frame(center: mesh.center, radius: mesh.radius)
+        camera.look(yaw: -.pi / 2, pitch: .pi / 2)  // from above
+        func face(at world: SIMD3<Double>) throws -> FaceInfo? {
+            let point = try XCTUnwrap(camera.project(world, viewport: size))
+            let origin = try XCTUnwrap(camera.unproject(point, viewport: size))
+            return mesh.pick(origin: origin, towardsViewer: camera.towardsViewer).flatMap(mesh.face)
+        }
+        let base = document.features[0].id, boss = document.features[1].id
+        XCTAssertEqual(try face(at: SIMD3(35, 20, 0))?.name, FaceName(feature: base, role: .end, entity: 0))
+        XCTAssertEqual(try face(at: SIMD3(14, 0, 0))?.name, FaceName(feature: boss, role: .end, entity: 0))
+        XCTAssertNil(try face(at: .zero))  // through the bore
+        XCTAssertNil(try face(at: SIMD3(60, 0, 0)))
+    }
+
+    func testAnimationEndsExactlyAtItsGoal() {
+        var goal = OrbitCamera(radius: 20)
+        goal.frame(center: SIMD3(1, 2, 3), radius: 12)
+        goal.look(yaw: 3, pitch: -1)
+        let start = OrbitCamera(radius: 40)
+        XCTAssertEqual(OrbitCamera(from: start, to: goal, progress: 1), goal)
+        let half = OrbitCamera(from: start, to: goal, progress: 0.5)
+        XCTAssertEqual(half.target.x, 0.5, accuracy: 1e-12)
+    }
+}
+
 final class FrameMetricsTests: XCTestCase {
     func testMedianAndP95() throws {
         XCTAssertNil(FrameSummary(seconds: []))
@@ -130,6 +187,7 @@ final class RenderingTests: XCTestCase {
         let size = CGSize(width: side, height: side)
         for pitch in [Double.pi / 2, -.pi / 2] {
             var camera = OrbitCamera(radius: mesh.radius)
+            camera.frame(center: mesh.center, radius: mesh.radius)
             camera.look(yaw: 0, pitch: pitch)
             let pixels = try render(renderer, scene, camera)
             let background = pixels[0]
@@ -152,7 +210,8 @@ final class RenderingTests: XCTestCase {
     func testObliqueViewHidesTheBackgroundAndShowsDistinctFaces() throws {
         let mesh = try KernelModel.drilledBox().snapshot()
         let renderer = try MeshRenderer(sampleCount: 1)
-        let camera = OrbitCamera(radius: mesh.radius)
+        var camera = OrbitCamera(radius: mesh.radius)
+        camera.frame(center: mesh.center, radius: mesh.radius)
         let pixels = try render(renderer, try renderer.makeScene(mesh), camera)
         XCTAssertNotEqual(pixels[side / 2 * side + side / 2], pixels[0])
 

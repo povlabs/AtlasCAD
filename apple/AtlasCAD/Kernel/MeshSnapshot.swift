@@ -13,6 +13,8 @@ struct MeshSnapshot: Sendable {
     let indices: [UInt32]
     /// One per triangle, valid only for this revision.
     let faceIDs: [UInt32]
+    /// One per face, so face ID n is element n - 1. Empty if not provided.
+    let faces: [FaceInfo]
     let minimum: SIMD3<Double>
     let maximum: SIMD3<Double>
 
@@ -22,7 +24,7 @@ struct MeshSnapshot: Sendable {
 
     init(revision: UInt64, volume: Double, faceCount: Int,
          positions: [SIMD3<Double>], normals: [SIMD3<Float>],
-         indices: [UInt32], faceIDs: [UInt32]) throws {
+         indices: [UInt32], faceIDs: [UInt32], faces: [FaceInfo] = []) throws {
         func require(_ condition: Bool, _ message: String) throws {
             guard condition else { throw KernelError(kind: .invalidMesh, diagnostic: message) }
         }
@@ -34,6 +36,7 @@ struct MeshSnapshot: Sendable {
         try require(indices.allSatisfy { Int($0) < positions.count }, "index out of range")
         try require(faceIDs.allSatisfy { $0 >= 1 && Int($0) <= faceCount }, "unknown face ID")
         try require(Set(faceIDs).count == faceCount, "a face has no triangles")
+        try require(faces.isEmpty || faces.count == faceCount, "face details are incomplete")
 
         // One kilometre is far beyond this proof and keeps edge keys in range.
         let limit = 1e6
@@ -56,8 +59,34 @@ struct MeshSnapshot: Sendable {
         self.normals = normals
         self.indices = indices
         self.faceIDs = faceIDs
+        self.faces = faces
         self.minimum = minimum
         self.maximum = maximum
+    }
+
+    func face(_ id: UInt32) -> FaceInfo? {
+        id >= 1 && Int(id) <= faces.count ? faces[Int(id) - 1] : nil
+    }
+
+    /// The face nearest to the viewer on a line running towards them.
+    func pick(origin: SIMD3<Double>, towardsViewer: SIMD3<Double>) -> UInt32? {
+        var best: (height: Double, face: UInt32)?
+        for triangle in faceIDs.indices {
+            let a = positions[Int(indices[3 * triangle])]
+            let u = positions[Int(indices[3 * triangle + 1])] - a
+            let v = positions[Int(indices[3 * triangle + 2])] - a
+            let normal = simd_cross(u, v)
+            let slope = simd_dot(normal, towardsViewer)
+            guard slope > 1e-12 * simd_length(normal) else { continue }  // faces away
+            let height = simd_dot(normal, a - origin) / slope
+            let w = origin + towardsViewer * height - a
+            let scale = simd_length_squared(normal)
+            let s = simd_dot(simd_cross(w, v), normal) / scale
+            let t = simd_dot(simd_cross(u, w), normal) / scale
+            guard s >= -1e-9, t >= -1e-9, s + t <= 1 + 1e-9 else { continue }
+            if best == nil || height > best!.height { best = (height, faceIDs[triangle]) }
+        }
+        return best?.face
     }
 
     struct Edge {

@@ -24,7 +24,7 @@ final class KernelTests: XCTestCase {
     }
 
     private func makeService() -> KernelService {
-        KernelService(documents: documents, stagingRoot: staging)
+        KernelService(stagingRoot: staging)
     }
 
     private func setWritable(_ writable: Bool) throws {
@@ -118,79 +118,50 @@ final class KernelTests: XCTestCase {
 
     // MARK: Service
 
-    func testExportIsReopenedByAFreshService() async throws {
-        let first = makeService()
-        let launch = try await first.launch()
-        XCTAssertFalse(launch.reopened)
-        XCTAssertNil(launch.rejectedFile)
-        let url = try await first.export()
-        XCTAssertEqual(url, first.savedFile)
-        try assertStagingIsEmpty()
+    func testBuildAndExportOfADrawnPart() async throws {
+        let service = makeService()
+        let empty = try await service.build(PartDocument())
+        XCTAssertNil(empty)
 
-        let relaunch = try await makeService().launch()
-        XCTAssertTrue(relaunch.reopened)
-        XCTAssertEqual(relaunch.mesh.volume, exactVolume, accuracy: 1e-6 * exactVolume)
+        let document = try Demo.flange()
+        let built = try await service.build(document)
+        let mesh = try XCTUnwrap(built)
+        let expected = 80 * 50 * 12 + Double.pi * (18 * 18 * 18 - 10 * 10 * 30 - 2 * 4 * 4 * 12)
+        XCTAssertEqual(mesh.volume, expected, accuracy: 1e-6 * expected)
+        XCTAssertEqual(mesh.faces.count, mesh.faceCount)
 
-        // Replacing an existing good file also works.
-        _ = try await first.export()
-        _ = try await first.reopen()
+        let target = documents.appendingPathComponent("Flanş.step")
+        try await service.exportSTEP(document, to: target)
+        let first = try Data(contentsOf: target)
+        XCTAssertGreaterThan(first.count, 1000)
+        try await service.exportSTEP(document, to: target)
         try assertStagingIsEmpty()
     }
 
-    func testExportBeforeLaunchFails() async throws {
+    func testBlockedExportKeepsThePreviousFile() async throws {
         let service = makeService()
-        await assertThrows(.invalidArgument) { try await service.export() }
-        XCTAssertFalse(service.fileExists())
-    }
-
-    func testBlockedExportKeepsPreviousFileAndModel() async throws {
-        let service = makeService()
-        _ = try await service.launch()
-        _ = try await service.export()
-        let before = try Data(contentsOf: service.savedFile)
+        let document = try Demo.flange()
+        let target = documents.appendingPathComponent("part.step")
+        try await service.exportSTEP(document, to: target)
+        let before = try Data(contentsOf: target)
 
         try setWritable(false)
-        await assertThrows(.publish) { try await service.export() }
+        await assertThrows(.publish) { try await service.exportSTEP(document, to: target) }
         try setWritable(true)
-
-        XCTAssertEqual(try Data(contentsOf: service.savedFile), before)
+        XCTAssertEqual(try Data(contentsOf: target), before)
         try assertStagingIsEmpty()
-        _ = try await service.export()
     }
 
-    func testDamagedSavedFileIsKeptAndTheBlockIsBuilt() async throws {
-        let service = makeService()
-        let damaged = Data("ISO-10303-21; damaged".utf8)
-        try damaged.write(to: service.savedFile)
-
-        let launch = try await service.launch()
-        XCTAssertFalse(launch.reopened)
-        XCTAssertNotNil(launch.rejectedFile)
-        XCTAssertEqual(try Data(contentsOf: service.savedFile), damaged)
-
-        // A failed reopen leaves the current model usable.
-        await assertThrows(.stepRead, .geometry) { try await service.reopen() }
-        XCTAssertEqual(try Data(contentsOf: service.savedFile), damaged)
-        _ = try await service.export()
-        let mesh = try await service.reopen()
-        XCTAssertEqual(mesh.volume, exactVolume, accuracy: 1e-6 * exactVolume)
-    }
-
-    @MainActor
-    func testFailedReopenKeepsDisplayedMesh() async throws {
-        let service = makeService()
-        let app = AppModel(kernel: service)
-        await app.launch()
-        let revision = try XCTUnwrap(app.mesh).revision
-        try Data("damaged".utf8).write(to: service.savedFile)
-
-        await app.reopen()
-        XCTAssertEqual(app.mesh?.revision, revision)
-        XCTAssertEqual(app.notice?.isError, true)
-        XCTAssertNil(app.activity)
-
-        await app.export()
-        XCTAssertEqual(app.savedFile, service.savedFile)
-        XCTAssertEqual(app.notice?.isError, false)
+    func testAFailingFeatureIsNamed() async throws {
+        var document = try Demo.flange()
+        document.features[2].plane = .face(FaceName(feature: document.features[0].id, role: .side, entity: 99))
+        do {
+            _ = try await makeService().build(document)
+            XCTFail("expected a failure")
+        } catch let error as KernelError {
+            XCTAssertEqual(error.kind, .geometry)
+            XCTAssertEqual(error.feature, document.features[2].id)
+            XCTAssertNotNil(error.errorDescription)
+        }
     }
 }

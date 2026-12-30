@@ -104,7 +104,7 @@ jobs:
           echo "udid=$udid" >>"$GITHUB_OUTPUT"
           bash tools/apple/test-app.sh simulator "$udid"
 
-      - name: Screenshot of the running app
+      - name: Screenshots of the running app
         if: ${{ !cancelled() && steps.tests.outputs.udid != '' }}
         timeout-minutes: 5
         env:
@@ -112,12 +112,20 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/apple/DerivedData-simulator/Build/Products/Debug-iphonesimulator/AtlasCAD.app
-          pid="$(xcrun simctl launch "$UDID" org.atlascad.proof | awk '{ print $NF }')"
-          sleep 8
-          # Simulator apps are host processes, so a crash is visible here.
-          kill -0 "$pid" || { echo 'error: the app is no longer running' >&2; exit 1; }
           mkdir -p build/apple/results
-          xcrun simctl io "$UDID" screenshot build/apple/results/simulator.png
+          shoot() {  # file name, launch arguments
+            local name="$1" pid
+            shift
+            pid="$(xcrun simctl launch --terminate-running-process "$UDID" org.atlascad.proof \
+              -AppleLanguages '(tr)' -AppleLocale tr_TR "$@" | awk '{ print $NF }')"
+            sleep 8
+            # Simulator apps are host processes, so a crash is visible here.
+            kill -0 "$pid" || { echo 'error: the app is no longer running' >&2; exit 1; }
+            xcrun simctl io "$UDID" screenshot "build/apple/results/$name.png"
+          }
+          shoot part -demo YES
+          shoot sketch -demo YES -demoSketch YES
+          shoot home
 
       - name: Upload the test results
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}

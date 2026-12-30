@@ -1,0 +1,259 @@
+import simd
+import XCTest
+@testable import AtlasCAD
+
+final class SketchTests: XCTestCase {
+    private func session(_ tool: SketchTool) throws -> SketchSession {
+        let frame = try XCTUnwrap(KernelModel.basePlane(.xy))
+        var session = try SketchSession(feature: nil, plane: .xy, frame: frame, sketch: Sketch())
+        session.tool = tool
+        return session
+    }
+
+    /// Drags one finger, as the viewport reports it.
+    private func drag(_ session: inout SketchSession, _ a: SIMD2<Double>, _ b: SIMD2<Double>) throws {
+        session.begin(a, reach: 2, grid: 1)
+        session.move((a + b) / 2, reach: 2, grid: 1)
+        try session.end(b, reach: 2, grid: 1)
+    }
+
+    private func line(_ sketch: Sketch, _ id: UInt32) throws -> (SIMD2<Double>, SIMD2<Double>) {
+        guard case .line(let a, let b)? = sketch.entity(id)?.shape else { throw XCTSkip("not a line") }
+        return (a, b)
+    }
+
+    func testDrawingAndDimensioningARectangle() throws {
+        var s = try session(.rectangle)
+        try drag(&s, SIMD2(0.7, -0.6), SIMD2(33.2, 21.8))  // starts near the origin
+        XCTAssertEqual(s.sketch.entities.count, 4)
+        XCTAssertEqual(s.offers.map(\.label), [.width, .height])
+        XCTAssertEqual(s.solved.freedom, 2)
+
+        try s.accept([(s.offers[0], 40), (s.offers[1], 30)])
+        XCTAssertTrue(s.offers.isEmpty)
+        XCTAssertTrue(s.isDefined)
+        let ids = s.sketch.entities.map(\.id)
+        let bottom = try line(s.sketch, ids[0]), right = try line(s.sketch, ids[1])
+        XCTAssertLessThan(simd_length(bottom.0), 1e-6)
+        XCTAssertLessThan(simd_distance(right.1, SIMD2(40, 30)), 1e-6)
+
+        // A size that is already implied is refused, and a changed one is not.
+        s.tool = .select
+        s.selection = [.curve(ids[2])]
+        XCTAssertThrowsError(try s.perform(.dimension(.distance), size: 40))
+        XCTAssertThrowsError(try s.perform(.dimension(.distance), size: 41))
+        XCTAssertEqual(try line(s.sketch, ids[1]).1, right.1)
+        let width = try XCTUnwrap(s.sketch.constraints.first { $0.kind == .distance })
+        try s.setValue(55.5, of: width.id)
+        XCTAssertLessThan(simd_distance(try line(s.sketch, ids[1]).1, SIMD2(55.5, 30)), 1e-6)
+
+        s.undo()
+        XCTAssertLessThan(simd_distance(try line(s.sketch, ids[1]).1, SIMD2(40, 30)), 1e-6)
+        s.redo()
+        XCTAssertLessThan(simd_distance(try line(s.sketch, ids[1]).1, SIMD2(55.5, 30)), 1e-6)
+    }
+
+    func testLinesSnapTogetherAndLevel() throws {
+        var s = try session(.line)
+        try drag(&s, SIMD2(10, 10), SIMD2(40, 10.8))
+        try drag(&s, SIMD2(40.9, 9.5), SIMD2(39, 35))
+        try drag(&s, SIMD2(39.2, 35.4), SIMD2(10.5, 9.6))
+        XCTAssertEqual(s.sketch.entities.count, 3)
+        XCTAssertEqual(s.sketch.constraints.filter { $0.kind == .coincident }.count, 3)
+        XCTAssertEqual(s.sketch.constraints.filter { $0.kind == .horizontal }.count, 1)
+        let first = try line(s.sketch, s.sketch.entities[0].id)
+        XCTAssertEqual(first.0.y, first.1.y, accuracy: 1e-9)
+        // A tap is not a line.
+        let before = s.sketch
+        try drag(&s, SIMD2(70, 70), SIMD2(70.2, 70.1))
+        XCTAssertEqual(s.sketch, before)
+    }
+
+    func testDraggingRespectsDimensions() throws {
+        var s = try session(.circle)
+        try drag(&s, SIMD2(20, 15), SIMD2(25, 15))
+        XCTAssertEqual(s.offers.map(\.label), [.diameter])
+        try s.accept([(s.offers[0], 12)])
+        let id = s.sketch.entities[0].id
+        s.tool = .select
+        try drag(&s, SIMD2(20, 15), SIMD2(-8, 30))
+        guard case .circle(let center, let radius)? = s.sketch.entity(id)?.shape else { return XCTFail() }
+        XCTAssertLessThan(simd_distance(center, SIMD2(-8, 30)), 1e-3)
+        XCTAssertEqual(radius, 6, accuracy: 1e-6)
+        s.undo()
+        XCTAssertEqual(s.sketch.position(PointRef(entity: id, role: .center)), SIMD2(20, 15))
+
+        // Position from the origin, and deletion with its constraints.
+        s.tap(SIMD2(20, 15), reach: 2)
+        XCTAssertEqual(s.selection, [PointRef(entity: id, role: .center)])
+        try s.perform(.dimension(.distanceX), size: 32)
+        XCTAssertEqual(try XCTUnwrap(s.sketch.position(PointRef(entity: id, role: .center))).x, 32, accuracy: 1e-6)
+        s.selection = [.curve(id)]
+        try s.deleteSelection()
+        XCTAssertTrue(s.sketch.entities.isEmpty && s.sketch.constraints.isEmpty)
+    }
+
+    func testNumbersAsPeopleTypeThem() {
+        XCTAssertEqual(Measure.parse("12,5"), 12.5)
+        XCTAssertEqual(Measure.parse(" 12.5 "), 12.5)
+        XCTAssertNil(Measure.parse("abc"))
+        XCTAssertNil(Measure.parse(""))
+        XCTAssertNil(Measure.parse("inf"))
+        XCTAssertEqual(Measure.parse(Measure.field(1234.567891)), 1234.567891)
+    }
+}
+
+final class DocumentTests: XCTestCase {
+    private var library: PartLibrary!
+
+    override func setUpWithError() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Library-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        library = PartLibrary(folder: folder)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: library.folder)
+    }
+
+    func testDocumentsSurviveSavingExactly() throws {
+        let document = try Demo.flange()
+        XCTAssertEqual(try PartDocument(decoding: document.encoded()), document)
+        let url = try library.create(named: "Parça")
+        try library.save(document, to: url)
+        XCTAssertEqual(try library.load(url), document)
+        XCTAssertEqual(library.items().map(\.name), ["Parça"])
+    }
+
+    func testDamagedAndNewerFilesAreRefusedAndKept() throws {
+        let url = try library.create(named: "Part")
+        let good = try Demo.flange().encoded()
+        let newer = Data(String(decoding: good, as: UTF8.self)
+            .replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2").utf8)
+        let reused = Data(String(decoding: good, as: UTF8.self)
+            .replacingOccurrences(of: "\"nextID\" : 5", with: "\"nextID\" : 2").utf8)
+        XCTAssertNotEqual(newer, good)
+        XCTAssertNotEqual(reused, good)
+        for (data, expected) in [(newer, PartDocument.ReadError.newerVersion), (reused, .damaged),
+                                 (good.prefix(good.count / 2), .damaged), (Data(), .damaged)] {
+            try data.write(to: url)
+            XCTAssertThrowsError(try library.load(url)) { XCTAssertEqual($0 as? PartDocument.ReadError, expected) }
+            XCTAssertEqual(try Data(contentsOf: url), Data(data))
+        }
+    }
+
+    func testNamesNeverCollide() throws {
+        let first = try library.create(named: "Part"), second = try library.create(named: "Part")
+        XCTAssertNotEqual(first, second)
+        XCTAssertThrowsError(try library.rename(second, to: "Part"))
+        XCTAssertThrowsError(try library.rename(second, to: "  "))
+        let renamed = try library.rename(second, to: "a/b")
+        XCTAssertEqual(renamed.deletingPathExtension().lastPathComponent, "a-b")
+        XCTAssertEqual(library.items().count, 2)
+        try library.delete(renamed)
+        XCTAssertEqual(library.items().map(\.name), ["Part"])
+    }
+}
+
+/// The editor as a person uses it, from an empty part to a changed one.
+@MainActor
+final class EditorTests: XCTestCase {
+    private var library: PartLibrary!
+
+    override func setUp() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Editor-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        library = PartLibrary(folder: folder)
+    }
+
+    override func tearDown() async throws {
+        try FileManager.default.removeItem(at: library.folder)
+    }
+
+    private func settle(_ model: EditorModel, line: UInt = #line, until done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), "timed out: \(model.notice?.text ?? "no notice")", line: line)
+    }
+
+    private func draw(_ model: EditorModel, _ tool: SketchTool, _ a: SIMD2<Double>, _ b: SIMD2<Double>, _ sizes: [Double]) {
+        model.edit { $0.tool = tool }
+        model.edit { $0.begin(a, reach: 1, grid: 1) }
+        model.edit { try $0.end(b, reach: 1, grid: 1) }
+        model.edit { s in try s.accept(zip(s.offers, sizes).map { (offer: $0, size: $1) }) }
+    }
+
+    func testFromEmptyPartToDrilledBlockAndBack() async throws {
+        let url = try library.create(named: "Block")
+        let model = EditorModel(url: url, library: library)
+        await model.open()
+        XCTAssertNil(model.mesh)
+
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(35, 20), [40, 30])
+        XCTAssertEqual(model.session?.isDefined, true)
+        model.finishSketch()
+        model.changeDraft { $0.distance = 20 }
+        try await settle(model) { model.draft?.isChecked == true }
+        model.acceptDraft()
+        try await settle(model) { model.isIdle && model.document.features.count == 1 }
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, 24_000, accuracy: 0.024)
+
+        let block = model.document.features[0].id
+        let top = SketchPlane.face(FaceName(feature: block, role: .end, entity: 0))
+        // Drawn on the top plane frame, which has the same axes as the face.
+        model.newSketch(on: .xy)
+        draw(model, .circle, SIMD2(20, 15), SIMD2(24, 15), [10])
+        model.finishSketch()
+        model.changeDraft { $0.plane = top; $0.operation = .cut; $0.extent = .throughAll }
+        try await settle(model) { model.draft?.isChecked == true }
+        model.acceptDraft()
+        try await settle(model) { model.isIdle && model.document.features.count == 2 }
+        let exact = 24_000 - 500 * Double.pi
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, exact, accuracy: 1e-6 * exact)
+        let drilled = model.document
+        XCTAssertEqual(try library.load(url), drilled)
+
+        // An early change rebuilds the later step.
+        model.editFeature(block)
+        model.changeDraft { $0.distance = 8 }
+        try await settle(model) { model.draft?.isChecked == true }
+        model.acceptDraft()
+        try await settle(model) { model.isIdle && model.document != drilled }
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, exact * 8 / 20, accuracy: 0.01)
+        model.undo()
+        try await settle(model) { model.isIdle && model.document == drilled }
+        XCTAssertEqual(try library.load(url), drilled)
+        XCTAssertTrue(model.canRedo)
+
+        // Deleting the block would orphan the hole, so it is refused.
+        model.deleteFeature(block)
+        try await settle(model) { model.notice?.isError == true && model.isIdle }
+        XCTAssertEqual(model.document, drilled)
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, exact, accuracy: 1e-6 * exact)
+        XCTAssertEqual(try library.load(url), drilled)
+
+        // A fresh editor shows the same part.
+        let again = EditorModel(url: url, library: library)
+        await again.open()
+        XCTAssertEqual(try XCTUnwrap(again.mesh).volume, exact, accuracy: 1e-6 * exact)
+    }
+
+    func testABadDraftCannotBeAcceptedAndCancelRestores() async throws {
+        let url = library.folder.appendingPathComponent("Flange.atlascad")
+        let document = try Demo.flange()
+        try library.save(document, to: url)
+        let model = EditorModel(url: url, library: library)
+        await model.open()
+        let volume = try XCTUnwrap(model.mesh).volume
+        model.editFeature(document.features[1].id)
+        // The boss would vanish inside the plate.
+        model.changeDraft { $0.reversed = true; $0.distance = 5 }
+        try await settle(model) { model.draft?.failure != nil }
+        model.acceptDraft()
+        XCTAssertNotNil(model.draft)
+        model.cancelDraft()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+        XCTAssertEqual(try library.load(url), document)
+    }
+}

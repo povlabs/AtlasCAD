@@ -7,6 +7,7 @@ using namespace metal;
 struct SurfaceVertex {
     float3 position;
     float3 normal;
+    uint face;
 };
 
 struct EdgeSegment {
@@ -20,11 +21,13 @@ struct SceneUniforms {
     float2 viewport;   // pixels
     float edgeWidth;   // pixels
     float edgeBias;    // clip depth
+    uint highlighted;  // face ID, 0 for none
 };
 
 struct SurfaceVarying {
     float4 position [[position]];
     float3 normal;
+    uint highlighted [[flat]];
 };
 
 vertex SurfaceVarying surfaceVertex(uint id [[vertex_id]],
@@ -34,6 +37,7 @@ vertex SurfaceVarying surfaceVertex(uint id [[vertex_id]],
     SurfaceVarying out;
     out.position = scene.clipFromModel * float4(vertices[id].position, 1.0);
     out.normal = (scene.viewFromModel * float4(vertices[id].normal, 0.0)).xyz;
+    out.highlighted = scene.highlighted != 0 && vertices[id].face == scene.highlighted ? 1 : 0;
     return out;
 }
 
@@ -49,7 +53,7 @@ fragment float4 surfaceFragment(SurfaceVarying in [[stage_in]])
     const float diffuse = 0.62 * saturate(dot(normal, key)) + 0.32 * saturate(dot(normal, fill));
     const float highlight = 0.06 * pow(saturate(dot(normal, halfway)), 48.0);
 
-    const float3 base = float3(0.30, 0.42, 0.55);
+    const float3 base = in.highlighted != 0 ? float3(0.95, 0.50, 0.10) : float3(0.30, 0.42, 0.55);
     return float4(base * (ambient + diffuse) + highlight, 1.0);
 }
 

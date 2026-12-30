@@ -17,6 +17,7 @@ enum RenderError: LocalizedError {
 private struct SurfaceVertex {
     var position: SIMD3<Float>
     var normal: SIMD3<Float>
+    var face: UInt32
 }
 
 private struct EdgeSegment {
@@ -30,6 +31,7 @@ private struct SceneUniforms {
     var viewport: SIMD2<Float>
     var edgeWidth: Float
     var edgeBias: Float
+    var highlighted: UInt32
 }
 
 /// Pipelines and draw calls, independent of any view so tests can render
@@ -38,6 +40,7 @@ final class MeshRenderer {
     /// Immutable GPU copy of one snapshot. Command buffers retain what they use,
     /// so replacing it during a frame is safe.
     struct Scene {
+        let center: SIMD3<Double>
         fileprivate let vertices: MTLBuffer
         fileprivate let indices: MTLBuffer
         fileprivate let indexCount: Int
@@ -101,13 +104,18 @@ final class MeshRenderer {
     /// before narrowing to float.
     func makeScene(_ mesh: MeshSnapshot) throws -> Scene {
         let center = mesh.center
-        let vertices = zip(mesh.positions, mesh.normals).map {
-            SurfaceVertex(position: SIMD3<Float>($0 - center), normal: $1)
+        var vertices = zip(mesh.positions, mesh.normals).map {
+            SurfaceVertex(position: SIMD3<Float>($0 - center), normal: $1, face: 0)
+        }
+        // Vertices belong to one face only.
+        for (corner, vertex) in mesh.indices.enumerated() {
+            vertices[Int(vertex)].face = mesh.faceIDs[corner / 3]
         }
         let edges = mesh.featureEdges().map {
             EdgeSegment(start: SIMD3<Float>($0.start - center), end: SIMD3<Float>($0.end - center))
         }
-        return Scene(vertices: try buffer(vertices, "vertices"),
+        return Scene(center: center,
+                     vertices: try buffer(vertices, "vertices"),
                      indices: try buffer(mesh.indices, "indices"),
                      indexCount: mesh.indices.count,
                      edges: edges.isEmpty ? nil : try buffer(edges, "edges"),
@@ -116,9 +124,10 @@ final class MeshRenderer {
 
     /// `viewport` is the render target size in pixels.
     func draw(_ scene: Scene, camera: OrbitCamera, viewport: CGSize, edgeWidth: Double,
-              into encoder: MTLRenderCommandEncoder) {
-        guard let clip = camera.clipFromModel(viewport: viewport),
+              highlighted: UInt32 = 0, into encoder: MTLRenderCommandEncoder) {
+        guard var clip = camera.clipFromModel(viewport: viewport),
               let extent = camera.halfExtent(viewport) else { return }
+        clip.columns.3 = clip * SIMD4(scene.center - camera.target, 1)
 
         // Edge quads extend sideways over sloping faces. Pull them forward by a
         // few line widths of depth so those faces do not swallow them.
@@ -136,7 +145,8 @@ final class MeshRenderer {
                 SIMD4<Float>(0, 0, 0, 1)),
             viewport: SIMD2(Float(viewport.width), Float(viewport.height)),
             edgeWidth: Float(edgeWidth),
-            edgeBias: Float(bias))
+            edgeBias: Float(bias),
+            highlighted: highlighted)
 
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
         encoder.setFrontFacing(.counterClockwise)

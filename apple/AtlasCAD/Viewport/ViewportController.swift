@@ -7,10 +7,15 @@ enum MeasurementError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notReady: return "The viewport is not ready to measure."
-        case .incomplete: return "Too few frames reached the display, so no result was recorded."
+        case .notReady: return String(localized: "The viewport is not ready to measure.")
+        case .incomplete: return String(localized: "Too few frames reached the display, so no result was recorded.")
         }
     }
+}
+
+/// One finger in sketch mode, in view points.
+enum SketchTouch {
+    case began(CGPoint), moved(CGPoint), ended(CGPoint), cancelled
 }
 
 /// Owns the MTKView, its camera and touch input. Draws only when something
@@ -26,11 +31,23 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
     }
 
     let view: MTKView
-    private(set) var camera = OrbitCamera(radius: 1)
+    /// Axes, and the sketch while one is edited, drawn over the solid.
+    let overlay = SketchOverlay()
+    private(set) var camera = OrbitCamera(radius: 40)
+    private(set) var mesh: MeshSnapshot?
+    /// A tap outside sketch mode.
+    var onTap: ((CGPoint) -> Void)?
+    var onSketchTap: ((CGPoint) -> Void)?
+    var onSketchTouch: ((SketchTouch) -> Void)?
+    var onCameraChange: (() -> Void)?
     private let renderer: MeshRenderer
     private var scene: MeshRenderer.Scene?
     private var run: OrbitRun?
     private var gestures: [UIGestureRecognizer] = []
+    private let orbit = UIPanGestureRecognizer()
+    private let draw = UIPanGestureRecognizer()
+    private var highlighted: UInt32 = 0
+    private var flight: Task<Void, Never>?
     private let log = Logger(subsystem: "AtlasCAD", category: "viewport")
 
     init(sampleCount: Int = 4) throws {
@@ -46,25 +63,82 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         view.isPaused = true
         view.enableSetNeedsDisplay = true
         view.isAccessibilityElement = true
-        view.accessibilityLabel = "3D view of the drilled block"
-        view.accessibilityHint = "Drag to orbit, drag with two fingers to pan, pinch to zoom."
+        view.accessibilityLabel = String(localized: "3D view of the part")
+        view.accessibilityHint = String(localized: "Drag to orbit, drag with two fingers to pan, pinch to zoom.")
         view.delegate = self
+        overlay.frame = view.bounds
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overlay.camera = camera
+        view.addSubview(overlay)
         addGestures()
     }
 
-    /// Shows a mesh. If this throws, the previous one stays on screen. The view
-    /// angle is kept when the new model has the same size.
-    func show(_ mesh: MeshSnapshot) throws {
-        let next = try renderer.makeScene(mesh)
-        if scene == nil || abs(mesh.radius - camera.radius) > 1e-3 * camera.radius {
-            camera = OrbitCamera(radius: mesh.radius)
-        }
+    /// Shows a part, or an empty scene. If this throws, the previous one stays.
+    /// The view stays put unless this is the first part shown.
+    func show(_ mesh: MeshSnapshot?) throws {
+        let next = try mesh.map { try renderer.makeScene($0) }
+        let first = self.mesh == nil
         scene = next
+        self.mesh = mesh
+        highlighted = 0
+        update { camera in
+            guard let mesh else { return }
+            if first { camera.frame(center: mesh.center, radius: mesh.radius) }
+            camera.cover(center: mesh.center, radius: mesh.radius)
+        }
+    }
+
+    func highlight(_ face: UInt32) {
+        highlighted = face
         view.setNeedsDisplay()
     }
 
+    /// Fits the part, or a default space, from the standard angle.
     func resetCamera() {
-        update { $0.reset() }
+        fly { camera in
+            camera.reset()
+            camera.frame(center: self.mesh?.center ?? .zero, radius: self.mesh?.radius ?? 40)
+        }
+    }
+
+    /// Sketch mode locks the angle and gives one finger to the sketch tools.
+    func beginSketch(on plane: PlaneFrame, focus: SIMD3<Double>, radius: Double) {
+        orbit.isEnabled = false
+        draw.isEnabled = true
+        highlight(0)
+        fly { camera in
+            camera.frame(center: focus, radius: radius)
+            camera.face(plane)
+        }
+    }
+
+    func endSketch() {
+        orbit.isEnabled = true
+        draw.isEnabled = false
+        overlay.sketch = nil
+        resetCamera()
+    }
+
+    /// Animates to a new camera. Touches and new flights take over at once.
+    private func fly(_ change: (inout OrbitCamera) -> Void) {
+        flight?.cancel()
+        var goal = camera
+        change(&goal)
+        if let mesh { goal.cover(center: mesh.center, radius: mesh.radius) }
+        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else {
+            update { $0 = goal }
+            return
+        }
+        let start = camera
+        flight = Task { [weak self] in
+            let steps = 18
+            for step in 1...steps {
+                let t = Double(step) / Double(steps)
+                guard let self, !Task.isCancelled else { return }
+                self.apply(OrbitCamera(from: start, to: goal, progress: t * t * (3 - 2 * t)))
+                try? await Task.sleep(for: .milliseconds(14))
+            }
+        }
     }
 
     // MARK: Drawing
@@ -77,6 +151,7 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         if let run {
             let turns = (CACurrentMediaTime() - run.start) / OrbitRun.secondsPerTurn
             camera.look(yaw: run.yaw + turns * 2 * .pi, pitch: run.pitch)
+            overlay.camera = camera
         }
         guard let pass = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
@@ -85,7 +160,8 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
 
         if let scene {
             renderer.draw(scene, camera: camera, viewport: view.drawableSize,
-                          edgeWidth: 1.25 * Double(view.contentScaleFactor), into: encoder)
+                          edgeWidth: 1.25 * Double(view.contentScaleFactor),
+                          highlighted: highlighted, into: encoder)
         }
         encoder.endEncoding()
 
@@ -121,12 +197,14 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         guard run == nil, scene != nil, let screen = view.window?.windowScene?.screen else {
             throw MeasurementError.notReady
         }
+        flight?.cancel()
         let savedCamera = camera
         let recorder = FrameRecorder()
         let memoryBefore = ProcessMemory.footprint()?.current
         let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
 
         camera.reset()
+        let enabled = gestures.map(\.isEnabled)
         gestures.forEach { $0.isEnabled = false }
         UIApplication.shared.isIdleTimerDisabled = true
         run = OrbitRun(recorder: recorder, start: CACurrentMediaTime(),
@@ -138,10 +216,9 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
             run = nil
             view.isPaused = true
             view.enableSetNeedsDisplay = true
-            gestures.forEach { $0.isEnabled = true }
+            for (gesture, wasEnabled) in zip(gestures, enabled) { gesture.isEnabled = wasEnabled }
             UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
-            camera = savedCamera
-            view.setNeedsDisplay()
+            apply(savedCamera)
         }
 
         try await Task.sleep(for: .seconds(seconds))
@@ -200,16 +277,18 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
     // MARK: Touch
 
     private func addGestures() {
-        let orbit = UIPanGestureRecognizer(target: self, action: #selector(handleOrbit))
+        orbit.addTarget(self, action: #selector(handleOrbit))
         orbit.maximumNumberOfTouches = 1
+        draw.addTarget(self, action: #selector(handleDraw))
+        draw.maximumNumberOfTouches = 1
+        draw.isEnabled = false
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
         pan.minimumNumberOfTouches = 2
         pan.maximumNumberOfTouches = 2
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch))
-        let reset = UITapGestureRecognizer(target: self, action: #selector(handleReset))
-        reset.numberOfTapsRequired = 2
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
 
-        gestures = [orbit, pan, pinch, reset]
+        gestures = [orbit, draw, pan, pinch, tap]
         for gesture in gestures {
             gesture.delegate = self
             view.addGestureRecognizer(gesture)
@@ -249,12 +328,38 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         update { $0.zoom(by: factor, about: anchor, viewport: size) }
     }
 
-    @objc private func handleReset(_ gesture: UITapGestureRecognizer) {
-        resetCamera()
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        let point = gesture.location(in: view)
+        if overlay.sketch == nil { onTap?(point) } else { onSketchTap?(point) }
+    }
+
+    @objc private func handleDraw(_ gesture: UIPanGestureRecognizer) {
+        let point = gesture.location(in: view)
+        switch gesture.state {
+        case .began:
+            // The recognizer only starts after some movement; begin where the
+            // finger came down.
+            let moved = gesture.translation(in: view)
+            onSketchTouch?(.began(CGPoint(x: point.x - moved.x, y: point.y - moved.y)))
+            onSketchTouch?(.moved(point))
+        case .changed: onSketchTouch?(.moved(point))
+        case .ended: onSketchTouch?(.ended(point))
+        case .cancelled, .failed: onSketchTouch?(.cancelled)
+        default: break
+        }
     }
 
     private func update(_ change: (inout OrbitCamera) -> Void) {
-        change(&camera)
+        flight?.cancel()
+        var next = camera
+        change(&next)
+        apply(next)
+    }
+
+    private func apply(_ next: OrbitCamera) {
+        camera = next
+        overlay.camera = next
+        onCameraChange?()
         view.setNeedsDisplay()
     }
 }
