@@ -28,62 +28,11 @@ backup = "claude:claude-opus-5-6"
 model = "codex:gpt-6.3-astra"
 backup = "claude:claude-opus-5-6"
 
-# Only the checks below gate a merge. The Apple workflow starts by hand (D6), so no GitHub check is required.
-[checks]
-github = "none"
-
+# GitHub runs the builds: the Core and Apple workflows. `checks.github` is left out, so a merge needs
+# the checks that branch protection requires on GitHub, plus the local check below.
 [[checks.run]]
 name = "secrets"
 run = ["gitleaks", "git", "--redact", "--no-banner", "--log-opts=HEAD", "."]
-
-# Clean Release build, CTest and verified STEP export, on the OCCT and Eigen already built in the main checkout.
-# They are copied, never linked: `git worktree remove` deletes through directory junctions and would wipe the cache.
-[[checks.run]]
-name = "windows-release"
-run = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", '''
-$ErrorActionPreference = 'Stop'
-
-# Checks start with almost no environment. Restore the machine values Visual Studio needs.
-${env:ProgramFiles(x86)} = [Environment]::GetFolderPath('ProgramFilesX86')
-$env:ProgramFiles = [Environment]::GetFolderPath('ProgramFiles')
-$env:ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
-$env:ComSpec = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
-$env:PATHEXT = [Environment]::GetEnvironmentVariable('PATHEXT', 'Machine')
-
-# Git prints UTF-8, and the checkout path may not be ASCII.
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-$common = git rev-parse --path-format=absolute --git-common-dir
-if ($LASTEXITCODE -ne 0) { throw 'Not in a Git checkout.' }
-$cache = Join-Path (Split-Path -Parent $common) 'build'
-$occt = Join-Path $cache 'occt-Release'
-$eigen = Join-Path $cache 'eigen\eigen-3.4.0'
-foreach ($need in "$occt\CMakeCache.txt", "$occt\inc", "$occt\win64", "$eigen\Eigen\Core") {
-  if (-not (Test-Path -LiteralPath $need)) {
-    throw ('Missing cache: ' + $need + '. Run tools\build-occt.ps1 and tools\test-proof.ps1 in the main checkout first.')
-  }
-}
-
-# The cached OCCT headers include their source by the absolute path it was built from.
-$source = (Select-String -LiteralPath "$occt\CMakeCache.txt" -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$').Matches[0].Groups[1].Value
-if (-not (Test-Path -LiteralPath "$source/adm/cmake/version.cmake")) {
-  throw ('OCCT source not found at ' + $source + '. Map that drive to the main checkout with subst (docs/DEVELOPMENT_SETUP.md).')
-}
-
-if (Test-Path -LiteralPath 'build') { throw 'build/ already exists. This check needs a fresh worktree.' }
-$null = New-Item -ItemType Directory -Path 'build\occt-Release', 'build\eigen\eigen-3.4.0'
-Copy-Item -LiteralPath "$occt\CMakeCache.txt", "$occt\inc", "$occt\win64" -Destination 'build\occt-Release' -Recurse
-Copy-Item -LiteralPath "$eigen\Eigen" -Destination 'build\eigen\eigen-3.4.0' -Recurse
-
-$installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
-$vswhere = Join-Path $installer 'vswhere.exe'
-if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio Installer (vswhere) not found.' }
-$vs = & $vswhere -utf8 -latest -version '[17.0,18.0)' -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw 'Visual Studio 2022 with the x64 C++ tools not found.' }
-$env:PATH = $installer + ';' + $env:PATH
-& "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-
-& .\tools\test-proof.ps1 -Configuration Release
-''']
 
 [ship]
 ask = true

@@ -1,0 +1,66 @@
+# Builds the portable core on Windows, runs its CTest suites and verifies a STEP export.
+name: Core
+
+on:
+  pull_request:
+  push:
+    branches: [master]  # fills the OCCT cache that pull requests reuse
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  core:
+    name: core
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The built headers include their source by absolute path, so both are kept.
+      - name: Restore the OCCT build
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/occt-src
+            build/occt-Release/CMakeCache.txt
+            build/occt-Release/inc
+            build/occt-Release/win64
+          key: occt-windows-2022-${{ hashFiles('tools/build-occt.ps1') }}
+
+      - name: Build OCCT
+        if: ${{ steps.restore.outputs.cache-hit != 'true' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          ./tools/build-occt.ps1 -Configuration Release -Jobs 4
+
+      # Saved before the tests, so a failing test never costs a second OCCT build.
+      - name: Save the OCCT build
+        if: ${{ steps.restore.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/occt-src
+            build/occt-Release/CMakeCache.txt
+            build/occt-Release/inc
+            build/occt-Release/win64
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Build, test and export
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          ./tools/test-proof.ps1 -Configuration Release

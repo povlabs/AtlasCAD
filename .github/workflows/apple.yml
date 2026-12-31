@@ -1,8 +1,11 @@
-# Builds and tests the iPad proof on a hosted Apple silicon Mac. Started by hand,
-# because macOS minutes are limited in a private repository.
+# Builds and tests the iPad app on a hosted Apple silicon Mac. Runs on every pull
+# request, because hosted runners are free for a public repository (D9).
 name: Apple
 
 on:
+  pull_request:
+  push:
+    branches: [master]  # fills the OCCT cache that pull requests reuse
   workflow_dispatch:
     inputs:
       clean:
@@ -14,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: apple
+  group: apple-${{ github.ref }}
   cancel-in-progress: false
 
 env:

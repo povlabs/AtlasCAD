@@ -47,9 +47,11 @@ Consult these project references as applicable.
 
 Repeat with `-Configuration Debug`. For a clean application build, pass a new directory such as `-BuildDir build/review-Release`.
 
-**Çırak.** Run `cirak config` to inspect [the settings](.cirak.toml) in this checkout. `cirak check --pr N` uses the settings on `master`. It runs Gitleaks and builds Release in a fresh worktree using the main checkout's OCCT and Eigen caches. Keep the original OCCT source path available, including any drive mapping. Only run checks on trusted changes. These are the only checks that gate a merge, and Çırak asks the owner before merging. For a change that affects the app, get an Apple workflow result on its branch before that approval.
+**GitHub.** Every pull request runs two workflows (D9). [Core](.github/workflows/core.yml) runs the Windows Release commands above. [Apple](.github/workflows/apple.yml) type-checks Swift and Metal, builds the unsigned app and runs XCTest on the iPad simulator. Neither replaces a check on the real iPad.
 
-**Apple, app and XCTest.** Needs an Apple silicon Mac with Xcode, or the hosted [Apple workflow](.github/workflows/apple.yml), which starts only by hand (`gh workflow run apple.yml`) and uses limited macOS minutes (D6). See the [Apple guide](docs/APPLE_SETUP.md). Windows checks do not cover Swift or Metal code.
+**Çırak.** Run `cirak config` to inspect [the settings](.cirak.toml). A merge needs the GitHub checks required on `master`, a local Gitleaks scan and the owner's yes. Only run checks on trusted changes.
+
+**Apple, on a Mac.** Needs Apple silicon and Xcode. See the [Apple guide](docs/APPLE_SETUP.md).
 
 ## Records
 
