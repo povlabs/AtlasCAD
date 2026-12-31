@@ -1,0 +1,88 @@
+# Tells Core and Apple whether a pull request into master changes only documentation.
+# Anything unclear counts as a code change, so the full builds run (D9).
+name: Changes
+
+on:
+  workflow_call:
+    outputs:
+      docs_only:
+        description: "'true' only if every changed file is documentation"
+        value: ${{ jobs.detect.outputs.docs_only }}
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      # Depth 2 brings the merge commit and both of its parents.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Look for changes outside the documentation
+        id: detect
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          docs_only=false
+          reason=''
+          list="$(mktemp)"
+
+          # The commit itself, followed by its parents.
+          commits=()
+          if line="$(git rev-list --parents -n 1 HEAD)"; then
+            read -r -a commits <<<"$line"
+          fi
+
+          if [[ "$BASE_REF" != master ]]; then
+            reason='the base branch is not master'
+          elif [[ "${#commits[@]}" -ne 3 ]]; then
+            reason='the checked out commit does not have exactly two parents'
+          elif [[ -z "$HEAD_SHA" || "${commits[2]}" != "$HEAD_SHA" ]]; then
+            reason='the merge commit does not belong to the head of the pull request'
+          # A file, because process substitution would hide a failure of git.
+          elif ! git diff --name-only --no-renames -z HEAD^1 HEAD >"$list"; then
+            reason='git could not list the changed files'
+          else
+            total=0
+            other=0
+            # File names are untrusted, so the runner must not read commands in them.
+            token="$(cat /proc/sys/kernel/random/uuid)"
+            echo "::stop-commands::$token"
+            while IFS= read -r -d '' path; do
+              total=$((total + 1))
+              case "$path" in
+                *.md | .kalfa/* | .cirak.toml)
+                  kind=docs
+                  ;;
+                *)
+                  kind=other
+                  other=$((other + 1))
+                  ;;
+              esac
+              printf '%s: %q\n' "$kind" "$path"
+            done <"$list"
+            echo "::$token::"
+
+            if [[ "$total" -eq 0 ]]; then
+              reason='the list of changed files is empty'
+            elif [[ "$other" -ne 0 ]]; then
+              reason="$other of $total changed files are not documentation"
+            else
+              docs_only=true
+              reason="all $total changed files are documentation"
+            fi
+          fi
+
+          echo "docs_only=$docs_only ($reason)"
+          echo "docs_only=$docs_only" >>"$GITHUB_OUTPUT"

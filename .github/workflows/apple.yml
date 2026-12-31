@@ -1,5 +1,6 @@
 # Builds and tests the iPad app on a hosted Apple silicon Mac. Runs on every pull
-# request, because hosted runners are free for a public repository (D9).
+# request, because hosted runners are free for a public repository (D9). A pull
+# request into master that changes only documentation passes without the Mac build.
 name: Apple
 
 on:
@@ -16,9 +17,11 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the older run of its pull request. Every other run gets its
+# own group, because GitHub drops waiting runs in a shared group.
 concurrency:
-  group: apple-${{ github.ref }}
-  cancel-in-progress: false
+  group: apple-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -28,7 +31,15 @@ defaults:
     shell: bash
 
 jobs:
-  proof:
+  changes:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/changes.yml
+
+  # Runs unless the changes job clearly found only documentation.
+  build:
+    name: Mac build
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true') }}
     runs-on: macos-15
     timeout-minutes: 130
     steps:
@@ -48,6 +59,8 @@ jobs:
       - name: Type-check Swift and Metal
         run: bash tools/apple/typecheck.sh
 
+      # Only OCCT is cached. AtlasCAD's own CMake folder would keep settings that
+      # the project has removed.
       - name: Restore the OCCT build
         id: restore
         if: ${{ !inputs.clean }}
@@ -55,13 +68,13 @@ jobs:
         with:
           path: |
             build/apple/occt-src-*
-            build/apple/iphoneos*
-            build/apple/iphonesimulator*
-          key: occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-full
+            build/apple/iphoneos*/occt
+            build/apple/iphonesimulator*/occt
+          key: occt-v2-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-full
           # Never fall back to another version of the script: a restored CMake
           # cache would keep options that the script no longer sets.
           restore-keys: |
-            occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-
+            occt-v2-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-
 
       - name: Build AtlasCADCore.xcframework
         id: core
@@ -75,9 +88,9 @@ jobs:
         with:
           path: |
             build/apple/occt-src-*
-            build/apple/iphoneos*
-            build/apple/iphonesimulator*
-          key: occt-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-${{ steps.core.outcome == 'success' && 'full' || github.run_id }}
+            build/apple/iphoneos*/occt
+            build/apple/iphonesimulator*/occt
+          key: occt-v2-${{ steps.env.outputs.xcode }}-${{ hashFiles('tools/apple/build-core.sh') }}-${{ steps.core.outcome == 'success' && 'full' || github.run_id }}
 
       - name: Unsigned iPad app
         id: ipa
@@ -140,3 +153,32 @@ jobs:
           path: build/apple/results
           retention-days: 14
           if-no-files-found: warn
+
+  # The required check. It always runs, because GitHub counts a skipped required
+  # check as a pass. It runs on Linux, so it never waits for a Mac of its own.
+  proof:
+    name: proof
+    needs: [changes, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Result
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "event=$EVENT changes=$CHANGES docs_only=$DOCS_ONLY build=$BUILD"
+          if [[ "$BUILD" == success ]]; then
+            echo 'The full build passed.'
+            exit 0
+          fi
+          if [[ "$EVENT" == pull_request && "$CHANGES" == success && "$DOCS_ONLY" == true && "$BUILD" == skipped ]]; then
+            echo 'Only documentation changed, so no build was needed.'
+            exit 0
+          fi
+          echo 'error: the full build did not pass' >&2
+          exit 1
