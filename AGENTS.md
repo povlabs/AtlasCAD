@@ -48,7 +48,7 @@ Consult these project references as applicable.
 
 Repeat with `-Configuration Debug`. For a clean application build, pass a new directory such as `-BuildDir build/review-Release`.
 
-**GitHub.** Every pull request runs two workflows (D9). [Core](.github/workflows/core.yml) runs the Windows Release commands above. [Apple](.github/workflows/apple.yml) type-checks Swift and Metal, builds the unsigned app and runs XCTest on the iPad simulator. Neither replaces a check on the real iPad.
+**GitHub.** Every pull request reports two checks, `core` and `proof` (D9). [Core](.github/workflows/core.yml) runs the Windows Release commands above. [Apple](.github/workflows/apple.yml) type-checks Swift and Metal, builds the unsigned app and runs XCTest on the iPad simulator. A pull request into `master` that changes only Markdown, `.kalfa/` or `.cirak.toml` passes both checks without a build. Every other pull request, `master` and manual runs get the full build. Neither replaces a check on the real iPad.
 
 **Çırak.** Run `cirak config` to inspect [the settings](.cirak.toml). A merge needs the GitHub checks required on `master`, a local Gitleaks scan and the owner's yes. Only run checks on trusted changes.
 

@@ -1,4 +1,5 @@
 # Builds the portable core on Windows, runs its CTest suites and verifies a STEP export.
+# A pull request into master that changes only documentation skips the build (D9).
 name: Core
 
 on:
@@ -10,19 +11,46 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the older run of its pull request. Every other run gets its
+# own group, because GitHub drops waiting runs in a shared group.
 concurrency:
-  group: core-${{ github.ref }}
-  cancel-in-progress: false
+  group: core-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  core:
-    name: core
+  changes:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/changes.yml
+
+  # Runs unless the changes job clearly found only documentation.
+  build:
+    name: Windows build
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true') }}
     runs-on: windows-2022
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Part of the cache key, so a compiler update on the image rebuilds OCCT.
+      # A servicing update can change cl.exe but keep the toolset version.
+      - name: Compiler version
+        id: msvc
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $toolset = $env:VCToolsVersion
+          if (-not $toolset) { throw 'VCToolsVersion is empty.' }
+          $path = (Get-Command cl.exe -CommandType Application | Select-Object -First 1).Source
+          $cl = "$((Get-Item -LiteralPath $path).VersionInfo.FileVersionRaw)"
+          if (-not $cl) { throw "No file version in $path." }
+          Write-Host "MSVC toolset $toolset, cl.exe $cl"
+          "toolset=$toolset" >> $env:GITHUB_OUTPUT
+          "cl=$cl" >> $env:GITHUB_OUTPUT
 
       # The built headers include their source by absolute path, so both are kept.
       - name: Restore the OCCT build
@@ -34,7 +62,7 @@ jobs:
             build/occt-Release/CMakeCache.txt
             build/occt-Release/inc
             build/occt-Release/win64
-          key: occt-windows-2022-${{ hashFiles('tools/build-occt.ps1') }}
+          key: occt-windows-2022-${{ steps.msvc.outputs.toolset }}-${{ steps.msvc.outputs.cl }}-${{ hashFiles('tools/build-occt.ps1') }}
 
       - name: Build OCCT
         if: ${{ steps.restore.outputs.cache-hit != 'true' }}
@@ -64,3 +92,33 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           ./tools/test-proof.ps1 -Configuration Release
+
+  # The required check. It always runs, because GitHub counts a skipped required
+  # check as a pass.
+  core:
+    name: core
+    needs: [changes, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Result
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "event=$EVENT changes=$CHANGES docs_only=$DOCS_ONLY build=$BUILD"
+          if [[ "$BUILD" == success ]]; then
+            echo 'The full build passed.'
+            exit 0
+          fi
+          if [[ "$EVENT" == pull_request && "$CHANGES" == success && "$DOCS_ONLY" == true && "$BUILD" == skipped ]]; then
+            echo 'Only documentation changed, so no build was needed.'
+            exit 0
+          fi
+          echo 'error: the full build did not pass' >&2
+          exit 1
