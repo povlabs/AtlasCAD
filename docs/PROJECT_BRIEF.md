@@ -16,7 +16,7 @@ Build a parametric CAD app for iPadOS and macOS that combines the mechanical eng
 | Sketch solver | SolveSpace or an alternative | PlaneGCS from FreeCAD 26.3 ([D7](DECISIONS.md)) |
 | Languages | Swift and C++ | Swift and C++ |
 | Storage | Local and iCloud | Local only. iCloud is not decided. |
-| Platforms | iPadOS and macOS, perhaps Windows later | iPadOS only. The C++ core is also tested on Windows. A macOS or Windows app is not decided. |
+| Platforms | iPadOS and macOS, perhaps Windows later | iPadOS only. The C++ core is also tested on Windows. A macOS app is not in the MVP ([D10](DECISIONS.md)). A Windows app is not decided. |
 | Starting point | Fork an existing app, or build around OCCT | Own app around OCCT. The full comparison is open in [#9](https://github.com/povlabs/AtlasCAD/issues/9). |
 
 ## Research
