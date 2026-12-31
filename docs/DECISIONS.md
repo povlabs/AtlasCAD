@@ -8,7 +8,13 @@ On 2026-12-31 the owner said the Mac app is not in the MVP. The MVP stays iPad o
 
 ## D9 · Public repository and checks on GitHub · approved
 
-On 2026-12-31 the owner confirmed that the repository is public on purpose, so that hosted runners cost nothing. This replaces the private repository and the start by hand in D6. The Apple workflow and a Windows workflow for the core now run on every pull request. The unsigned app is uploaded only when the Apple workflow is started by hand, because anyone signed in to GitHub can download it. Delete each copy after installing it. If the repository becomes private again, macOS minutes are limited again and this needs a new decision. Installing through Sideloadly and the device gates are unchanged.
+On 2026-12-31 the owner confirmed that the repository is public on purpose, so that hosted runners cost nothing. This replaces the private repository and the start by hand in D6. The Apple workflow and a Windows workflow for the core now report the checks `proof` and `core` on every pull request. The unsigned app is uploaded only when the Apple workflow is started by hand, because anyone signed in to GitHub can download it. Delete each copy after installing it. If the repository becomes private again, macOS minutes are limited again and this needs a new decision. Installing through Sideloadly and the device gates are unchanged.
+
+Later that day the owner approved [when the full checks run](https://github.com/povlabs/AtlasCAD/issues/11):
+
+- **Skipped.** A pull request into `master` that changes only Markdown files, `.kalfa/` or `.cirak.toml` passes both checks without a Windows or Mac build.
+- **Full.** Every other pull request, every run on `master` and every run started by hand builds and tests everything. This includes documentation pull requests into another branch. If the changed files cannot be determined for certain, the full build runs.
+- **Cancelled.** A new push to a pull request cancels its older runs. Runs on `master` and runs started by hand are never cancelled this way. A failed or cancelled build never passes a check.
 
 ## D8 · Codex reviews, Claude develops · approved
 
