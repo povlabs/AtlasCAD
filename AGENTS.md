@@ -6,7 +6,7 @@ AtlasCAD is a native iPad app for designing mechanical parts offline. A portable
 
 ## Current state
 
-Release 0.1 authorized under D7 in `docs/DECISIONS.md`. Claude develops and coordinates, Codex reviews (D5, D8). Stop before release 0.2. Record device results only when verified.
+Release 0.1 authorized under D7 in `docs/DECISIONS.md`. By default Claude develops and coordinates and Codex reviews. Contributors may choose other models (D11). Stop before release 0.2. Record device results only when verified.
 
 ## Source of truth
 
@@ -50,7 +50,7 @@ Repeat with `-Configuration Debug`. For a clean application build, pass a new di
 
 **GitHub.** Every pull request reports two checks, `core` and `proof` (D9). [Core](.github/workflows/core.yml) runs the Windows Release commands above. [Apple](.github/workflows/apple.yml) type-checks Swift and Metal, builds the unsigned app and runs XCTest on the iPad simulator. A pull request into `master` that changes only Markdown, `.kalfa/` or `.cirak.toml` passes both checks without a build. Every other pull request, `master` and manual runs get the full build. Neither replaces a check on the real iPad.
 
-**Çırak.** Run `cirak config` to inspect [the settings](.cirak.toml). A merge needs the GitHub checks required on `master`, a local Gitleaks scan and the owner's yes. Only run checks on trusted changes.
+**Çırak.** Run `cirak config` to inspect [the settings](.cirak.toml). A merge needs the GitHub checks required on `master`, a local Gitleaks scan and the owner's yes. Only run checks on trusted changes. For each step, çırak uses the contributor's own model settings, then `.cirak.toml`, then its own defaults (D11). This needs a çırak version that includes [hueypov/cirak#154](https://github.com/hueypov/cirak/pull/154). Older versions put `.cirak.toml` first. Checks, the owner's yes before a merge and the number of fix rounds always come from the repository.
 
 **Apple, on a Mac.** Needs Apple silicon and Xcode. See the [Apple guide](docs/APPLE_SETUP.md).
 
@@ -73,8 +73,8 @@ Repeat with `-Configuration Debug`. For a clean application build, pass a new di
 ## Roles
 
 - The human Product Owner decides product direction and approvals.
-- Claude Code, model `claude-opus-5-6`, is PM, architect and main developer (D5, D8). It writes all software and fixes. No model substitution without owner approval.
-- Codex, via T3 `codex`, hunts for bugs and reviews independently (D8). It reports findings and does not change code unless asked. If it is unavailable, a separate Claude agent reviews.
+- The main developer is also PM and architect, and writes the software and fixes. The default is Claude Code with the model in `.cirak.toml`. A contributor may choose another (D11).
+- The reviewer hunts for bugs and reviews independently. It reports findings and does not change code unless asked. The default is Codex, via T3 `codex`, or a separate Claude agent if Codex is unavailable. A contributor may choose another (D11).
 - The coordinating thread plans, reviews, commits and updates the docs. Implementation agents work on one assigned task.
 - No agent accepts its own work unreviewed. See the workflow.
 
@@ -84,7 +84,7 @@ Repeat with `-Configuration Debug`. For a clean application build, pass a new di
 2. The coordinator reads finished work, sends corrections and cancels tasks that are no longer needed.
 3. Use separate worktrees when tasks could conflict.
 4. The implementer verifies its work and reports the diff, tests run and limitations. It makes no unrequested changes.
-5. Before acceptance, someone other than the author reviews the diff for correctness, architecture, performance, security and data integrity, and reruns applicable tests from a clean build. For code Claude wrote, prefer Codex.
+5. Before acceptance, someone other than the author reviews the diff for correctness, architecture, performance, security and data integrity, and reruns applicable tests from a clean build. The reviewer may use the same model as the author, but must be a separate agent or a person. The default reviewer is Codex.
 6. The coordinator updates the docs, commits accepted work and continues within the approved milestone.
 
 ## Approval
