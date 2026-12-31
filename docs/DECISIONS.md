@@ -4,7 +4,7 @@
 
 ## D9 · Public repository and checks on GitHub · approved
 
-On 2026-12-31 the owner confirmed that the repository is public on purpose, so that hosted runners cost nothing. This replaces the private repository and the start by hand in D6. The Apple workflow and a Windows workflow for the core now run on every pull request. If the repository becomes private again, macOS minutes are limited again and this needs a new decision. Installing through Sideloadly and the device gates are unchanged.
+On 2026-12-31 the owner confirmed that the repository is public on purpose, so that hosted runners cost nothing. This replaces the private repository and the start by hand in D6. The Apple workflow and a Windows workflow for the core now run on every pull request. The unsigned app is uploaded only when the Apple workflow is started by hand, because anyone signed in to GitHub can download it. Delete each copy after installing it. If the repository becomes private again, macOS minutes are limited again and this needs a new decision. Installing through Sideloadly and the device gates are unchanged.
 
 ## D8 · Codex reviews, Claude develops · approved
 

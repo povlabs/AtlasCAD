@@ -84,8 +84,10 @@ jobs:
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         run: bash tools/apple/package-ipa.sh
 
+      # Anyone signed in to GitHub can download it from a public repository, so it
+      # is uploaded only on request. Delete the copy once it is installed.
       - name: Upload the app
-        if: ${{ !cancelled() && steps.ipa.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.ipa.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AtlasCAD-unsigned-ipa
