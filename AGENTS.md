@@ -20,6 +20,7 @@ Read these before starting work.
 
 Consult these project references as applicable.
 
+- `docs/PROJECT_BRIEF.md` for the original idea and open research
 - `docs/ARCHITECTURE.md` for the architecture proposal
 - `docs/KNOWN_ISSUES.md` for known issues
 - `docs/TEST_STRATEGY.md` for testing
