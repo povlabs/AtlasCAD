@@ -6,7 +6,7 @@ Authorized by [D7](DECISIONS.md). Claude wrote the code and Codex (`gpt-6.3-astr
 
 | Check at `094c257` | Result |
 | --- | --- |
-| Hosted run [52858771404](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52858771404), Xcode 16.4 | Passed: type check, XCFramework, unsigned app, tests, screenshots |
+| Hosted run [52858771404](https://github.com/povlabs/AtlasCAD/actions/runs/52858771404), Xcode 16.4 | Passed: type check, XCFramework, unsigned app, tests, screenshots |
 | XCTest, Debug, iPad simulator, iOS 18.5, Metal validation on | 41 passed, 0 failed |
 | Windows Release, 7 suites (all but pipeline) | Passed |
 | Windows Debug, sketch, part and bridge | Passed. All 8 suites passed at `8c238fb` plus the group solver. |
@@ -51,7 +51,7 @@ The coordinating thread read all sources and made three corrections: the Info.pl
 
 ### Hosted Mac results
 
-Run [52797910787](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52797910787) at commit `9d36d39`, on a GitHub-hosted virtual Mac (Apple M2 Pro) with macOS 15 and Xcode 16.4 (16F6).
+Run [52797910787](https://github.com/povlabs/AtlasCAD/actions/runs/52797910787) at commit `9d36d39`, on a GitHub-hosted virtual Mac (Apple M2 Pro) with macOS 15 and Xcode 16.4 (16F6).
 
 | Check | Result |
 | --- | --- |
@@ -68,7 +68,7 @@ A separate Claude agent reviewed the coordinator's workflow, scripts and fixes a
 
 ### Build from scratch
 
-Run [52799766856](https://github.com/HozaktasGG/AtlasCAD/actions/runs/52799766856) at commit `e501d6d` compiled OCCT for both platforms without a cache in about 16 minutes, then passed the XCFramework checks, all simulator tests with the Metal validation layer on, the unsigned app and the screenshot. P2.2 is accepted.
+Run [52799766856](https://github.com/povlabs/AtlasCAD/actions/runs/52799766856) at commit `e501d6d` compiled OCCT for both platforms without a cache in about 16 minutes, then passed the XCFramework checks, all simulator tests with the Metal validation layer on, the unsigned app and the screenshot. P2.2 is accepted.
 
 ### Open gate
 

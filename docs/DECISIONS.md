@@ -2,6 +2,14 @@
 
 **2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
 
+## D10 · No Mac app in the MVP · approved
+
+On 2026-12-31 the owner said the Mac app is not in the MVP. The MVP stays iPad only, as in the [product specification](PRODUCT_SPEC.md). A Mac app needs a new decision.
+
+## D9 · Public repository and checks on GitHub · approved
+
+On 2026-12-31 the owner confirmed that the repository is public on purpose, so that hosted runners cost nothing. This replaces the private repository and the start by hand in D6. The Apple workflow and a Windows workflow for the core now run on every pull request. The unsigned app is uploaded only when the Apple workflow is started by hand, because anyone signed in to GitHub can download it. Delete each copy after installing it. If the repository becomes private again, macOS minutes are limited again and this needs a new decision. Installing through Sideloadly and the device gates are unchanged.
+
 ## D8 · Codex reviews, Claude develops · approved
 
 On 2026-12-30 the owner said the Codex quota is back, and that Claude stays the main developer while Codex looks for bugs or does other supporting work. Claude keeps planning, writing, committing and coordination from D5. Codex becomes the preferred independent reviewer, which restores review by a second vendor's model. If Codex is unavailable, a separate Claude agent reviews instead, so work never waits for a quota.

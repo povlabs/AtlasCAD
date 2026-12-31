@@ -1,0 +1,41 @@
+# Çırak settings for AtlasCAD. Models follow docs/DECISIONS.md D5 and D8: Claude writes, Codex reviews.
+
+[agents.operator]
+model = "claude:claude-opus-5-6"
+backup = "claude:claude-opus-5-6"
+
+[agents.triage]
+model = "claude:claude-opus-5-6"
+backup = "claude:claude-opus-5-6"
+
+[agents.plan]
+model = "claude:claude-opus-5-6"
+backup = "claude:claude-opus-5-6"
+
+[agents.tests]
+model = "claude:claude-opus-5-6"
+backup = "claude:claude-opus-5-6"
+
+[agents.build]
+model = "claude:claude-opus-5-6"
+backup = "claude:claude-opus-5-6"
+
+[agents.fix]
+model = "claude:claude-opus-5-6"
+backup = "claude:claude-opus-5-6"
+
+[agents.review]
+model = "codex:gpt-6.3-astra"
+backup = "claude:claude-opus-5-6"
+
+# GitHub runs the builds: the Core and Apple workflows. `checks.github` is left out, so a merge needs
+# the checks that branch protection requires on GitHub, plus the local check below.
+[[checks.run]]
+name = "secrets"
+run = ["gitleaks", "git", "--redact", "--no-banner", "--log-opts=HEAD", "."]
+
+[ship]
+ask = true
+
+[fix]
+rounds = 1

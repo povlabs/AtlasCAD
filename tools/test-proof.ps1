@@ -85,7 +85,7 @@ try {
         "-DOCCT_BIN_DIR=$bin"
     )
     Invoke-Native cmake @('--build', $build)
-    Invoke-Native ctest @('--test-dir', $build, '--output-on-failure')
+    Invoke-Native ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
     Invoke-Native cmake @(
         "-DPROGRAM=$build/atlas_proof.exe",
         "-DOUTPUT=$artifact",

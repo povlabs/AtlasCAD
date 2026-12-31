@@ -43,9 +43,9 @@ Work happens in a private `build/apple/.staging.*` directory, removed on exit. O
 
 ## Hosted Mac and Sideloadly
 
-[The Apple workflow](../.github/workflows/apple.yml) runs the steps on this page on a GitHub-hosted Mac, for work without a Mac of our own. Start it by hand from the Actions tab or with `gh workflow run apple.yml`. It type-checks first with [typecheck.sh](../tools/apple/typecheck.sh), then builds the core, an unsigned app with [package-ipa.sh](../tools/apple/package-ipa.sh) and the simulator tests. The compiled OCCT is cached between runs.
+[The Apple workflow](../.github/workflows/apple.yml) runs the steps on this page on a GitHub-hosted Mac, for work without a Mac of our own. It runs on every pull request. To start it by hand, use the Actions tab or `gh workflow run apple.yml`. It type-checks first with [typecheck.sh](../tools/apple/typecheck.sh), then builds the core, an unsigned app with [package-ipa.sh](../tools/apple/package-ipa.sh) and the simulator tests. The compiled OCCT is cached between runs.
 
-Download the `AtlasCAD-unsigned-ipa` artifact, unzip it, and install `AtlasCAD.ipa` from Windows with Sideloadly over USB. The iPad needs Developer Mode on, and the developer trusted under Settings, General, VPN & Device Management. With a free Apple ID the app stops opening after 7 days until it is installed again. Sideloadly is a third-party tool that receives the Apple ID credentials.
+Only a run started by hand uploads the app, because anyone signed in to GitHub can download it. Download its `AtlasCAD-unsigned-ipa` artifact, delete the artifact from the run page, unzip the file, and install `AtlasCAD.ipa` from Windows with Sideloadly over USB. The iPad needs Developer Mode on, and the developer trusted under Settings, General, VPN & Device Management. With a free Apple ID the app stops opening after 7 days until it is installed again. Sideloadly is a third-party tool that receives the Apple ID credentials.
 
 ## Simulator tests
 

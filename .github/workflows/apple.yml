@@ -1,8 +1,11 @@
-# Builds and tests the iPad proof on a hosted Apple silicon Mac. Started by hand,
-# because macOS minutes are limited in a private repository.
+# Builds and tests the iPad app on a hosted Apple silicon Mac. Runs on every pull
+# request, because hosted runners are free for a public repository (D9).
 name: Apple
 
 on:
+  pull_request:
+  push:
+    branches: [master]  # fills the OCCT cache that pull requests reuse
   workflow_dispatch:
     inputs:
       clean:
@@ -14,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: apple
+  group: apple-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -81,8 +84,10 @@ jobs:
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         run: bash tools/apple/package-ipa.sh
 
+      # Anyone signed in to GitHub can download it from a public repository, so it
+      # is uploaded only on request. Delete the copy once it is installed.
       - name: Upload the app
-        if: ${{ !cancelled() && steps.ipa.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.ipa.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AtlasCAD-unsigned-ipa
