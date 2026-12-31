@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 defaults:
   run:
@@ -40,7 +40,7 @@ jobs:
     name: Mac build
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true') }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,10 +115,22 @@ jobs:
         run: |
           # The runtime that belongs to the selected Xcode, not a newer one.
           version="$(xcrun --sdk iphonesimulator --show-sdk-version)"
-          udid="$(xcrun simctl list devices available | awk -v want="$version" '
+          devices="$(xcrun simctl list devices available)"
+          fail() {
+            echo "error: $1" >&2
+            echo 'Available devices:' >&2
+            echo "$devices" >&2
+            exit 1
+          }
+          [[ "$version" == 26.* ]] || fail "expected an iOS 26 simulator SDK, found '$version'"
+          # The first iPad on that runtime. No match leaves this empty, without an error.
+          device="$(awk -v want="$version" '
             /^-- / { ok = ($2 == "iOS" && $3 == want) }
-            ok && /iPad/' | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -n 1)"
-          xcrun simctl list devices available | grep "$udid"
+            ok && /iPad/ && !found { sub(/^ +/, ""); print; found = 1 }' <<<"$devices")"
+          udid="$(grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' <<<"$device" || true)"
+          [[ -n "$udid" ]] || fail "no available iPad simulator on iOS $version"
+          echo "iOS runtime: $version"
+          echo "Device: ${device%% ($udid)*}"
           echo "udid=$udid" >>"$GITHUB_OUTPUT"
           bash tools/apple/test-app.sh simulator "$udid"
 
