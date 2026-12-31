@@ -1,5 +1,29 @@
 # Progress
 
+## 2026-12-31 · Hosted Apple check moved to Xcode 26.6 and iOS 26
+
+The hosted check now builds with Xcode 26.6 and tests on an iOS 26 iPad simulator ([#10](https://github.com/povlabs/AtlasCAD/issues/10)). The app code and the minimum version did not change.
+
+The values come from the full build of the workflow pull request [#14](https://github.com/povlabs/AtlasCAD/pull/14), run [52889233803](https://github.com/povlabs/AtlasCAD/actions/runs/52889233803) at commit `cfb277d`, as the coordinating thread read them from GitHub. The merged commit `073aa98` differs from it only in two documentation files. The result of the later run on `master` is not recorded here.
+
+| Check at `cfb277d` | Result |
+| --- | --- |
+| Hosted Mac | macOS 26.7.3, Xcode 26.6 (17F113) |
+| Type check of Swift and Metal, XCFramework, unsigned app, screenshots | Passed |
+| XCTest, Debug, iPad Pro 13-inch (M5) simulator, iOS 26.5 | 41 passed, 0 failed, 0 skipped |
+| Minimum version | Still iOS 17.0. The XCFramework step stops if either built library has another minimum, and it passed. |
+
+The coordinating thread compared the `part`, `sketch` and `home` screenshots with those of the last Xcode 16.4 run, [52889556008](https://github.com/povlabs/AtlasCAD/actions/runs/52889556008):
+
+- Standard buttons are now pill-shaped. On the home screen, "Yeni parça" and the part cards have fully rounded ends. The plane buttons and "Çizimi bitir" changed the same way.
+- The system blue is slightly lighter.
+- The simulator is a larger iPad than before, so spacing differs.
+- No text is cut off or overlapping, and the drawn part looks the same.
+
+The owner [accepted this look](https://github.com/povlabs/AtlasCAD/issues/10) as it is on 2026-12-31. No follow-up design work is planned.
+
+Not verified: anything on the iPad itself, and iPadOS 17, which no check covers.
+
 ## 2026-12-31 · Release 0.1 ready for the owner's device test
 
 Authorized by [D7](DECISIONS.md). Claude wrote the code and Codex (`gpt-6.3-astra`) reviewed it in four rounds. Codex ran its own builds and probes for the core and read the Swift code. It accepted commit `094c257` for the device test.
