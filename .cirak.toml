@@ -1,4 +1,5 @@
-# Çırak settings for AtlasCAD. Models follow docs/DECISIONS.md D5 and D8: Claude writes, Codex reviews.
+# Çırak settings for AtlasCAD. The models here are the project's defaults: Claude writes, Codex reviews.
+# A contributor's own model settings override them. See docs/DECISIONS.md D11.
 
 [agents.operator]
 model = "claude:claude-opus-5-6"
