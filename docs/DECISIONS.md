@@ -2,6 +2,19 @@
 
 **2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
 
+## D11 · Contributors choose their models · approved
+
+On 2026-12-31 hueypov approved this on [issue #13](https://github.com/povlabs/AtlasCAD/issues/13). HozaktasGG, the other owner, agreed outside GitHub, and hueypov confirmed that agreement on the issue the same day.
+
+- **Order.** For each step, çırak uses the contributor's own model settings, then `.cirak.toml`, then çırak's defaults.
+- **Project default.** Claude develops and coordinates, and Codex reviews. If Codex is unavailable, a separate Claude agent reviews. The values in `.cirak.toml` do not change.
+- **Replaced in D5.** Claude Code Opus 5.6 is no longer the required model for coordinating, reviewing, verifying, committing and updating documents. It becomes a default.
+- **Replaced in D8.** Claude is no longer the fixed main developer, nor Codex the fixed preferred reviewer. Both become defaults.
+- **Replaced in D4.** D5 took over only the Codex role in D4. The required implementation model in D4, and its rule to stop if that model is unavailable, no longer apply either. The scope and evidence requirements in D4 and D5 stay.
+- **What stays.** No agent accepts its own work. Someone other than the author reviews every change and reruns the applicable tests. Checks, the owner's yes before a merge and the number of fix rounds come from the repository. A contributor's model settings do not change them.
+- **Cost accepted.** The same model may build and review, as long as a separate agent that is not the author reviews. This can give up the second vendor's view that D8 restored.
+- **Version.** The order needs a çırak version that includes [hueypov/cirak#154](https://github.com/hueypov/cirak/pull/154). Older versions put `.cirak.toml` first.
+
 ## D10 · No Mac app in the MVP · approved
 
 On 2026-12-31 the owner said the Mac app is not in the MVP. The MVP stays iPad only, as in the [product specification](PRODUCT_SPEC.md). A Mac app needs a new decision.

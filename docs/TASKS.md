@@ -1,6 +1,6 @@
 # Task register
 
-The [D4 decision](DECISIONS.md) authorizes Phase 2. Under D5 Claude Code Opus 5.6 implements, coordinates and reviews. Someone other than the author reruns the checks before acceptance. See [progress](PROGRESS.md) for results.
+The [D4 decision](DECISIONS.md) authorizes Phase 2. By default Claude develops and coordinates and Codex reviews. Contributors may choose other models (D11). Someone other than the author reruns the checks before acceptance. See [progress](PROGRESS.md) for results.
 
 ## Phase 0 · Research complete
 
@@ -25,13 +25,13 @@ P1.1 through P1.6 passed. See the [verification record](PROGRESS.md). The follow
 | P1.3 | Extract renderer-ready mesh data | All faces contribute. Transform, orientation, chord, seam, range, normal and revision-ID checks pass, including transformed fixtures. Exact properties are unchanged after meshing. |
 | P1.4 | Export STEP from the cut solid and read it independently | Write to a temporary sibling, verify transfer, units and fresh-process reimport before replacing a target. Repeat every exact check. Pre-existing destination survives a blocked write. |
 | P1.5 | Establish failure handling and reproducibility | Test invalid dimensions, injected operation failure, unreadable and truncated STEP and blocked export. Keep the prior valid state and files. Ten fresh runs per build agree by the stated semantic criteria. |
-| P1.6 | Reproduce and review | Codex repeats the clean build and tests, reviews diffs and confirms the portable core has no platform UI dependencies. Record commands, pass/fail counts, timings, peak memory, artifact size, licensing inventory and remaining risks. |
+| P1.6 | Reproduce and review | Someone other than the author repeats the clean build and tests, reviews diffs and confirms the portable core has no platform UI dependencies. Record commands, pass/fail counts, timings, peak memory, artifact size, licensing inventory and remaining risks. |
 
 **Exit** All six rows pass, including negative tests, with evidence in [progress](PROGRESS.md). A Windows pass establishes only portable-core behaviour. Stop for review if the pin or architecture proves unsuitable. Do not silently substitute a different kernel.
 
 ## Release 0.1 · First part
 
-Claude develops and Codex reviews (D8). The [exit tests](ROADMAP.md) decide acceptance.
+By default Claude develops and Codex reviews (D11). The [exit tests](ROADMAP.md) decide acceptance.
 
 | Task | Required evidence |
 | --- | --- |
