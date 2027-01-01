@@ -26,7 +26,7 @@ Build a parametric CAD app for iPadOS and macOS that combines the mechanical eng
 | [FreeCAD](https://github.com/FreeCAD/FreeCAD) | Stable references and solid tools. Its solver is already used. | [#3](https://github.com/povlabs/AtlasCAD/issues/3) |
 | [OCCT](https://github.com/Open-Cascade-SAS/OCCT) | Features for releases 0.3 to 0.6. Already the kernel. | [#4](https://github.com/povlabs/AtlasCAD/issues/4) |
 | [SolveSpace](https://github.com/solvespace/solvespace) | Solver comparison, 3D constraints | [#5](https://github.com/povlabs/AtlasCAD/issues/5) |
-| [Dune 3D](https://github.com/dune3d/dune3d) | Architecture of a small OCCT app | [#6](https://github.com/povlabs/AtlasCAD/issues/6) |
+| [Dune 3D](https://github.com/dune3d/dune3d) | Architecture of a small OCCT app. See the [research](research/dune3d.md). | [#6](https://github.com/povlabs/AtlasCAD/issues/6) |
 | [Replicad](https://github.com/sgenoud/replicad) | Modelling API and 2D tools, as a reference | [#7](https://github.com/povlabs/AtlasCAD/issues/7) |
 | [OpenCascade.js](https://github.com/donalffons/opencascade.js) | Browser build of OCCT. [Skip](#opencascadejs). | [#8](https://github.com/povlabs/AtlasCAD/issues/8) |
 
