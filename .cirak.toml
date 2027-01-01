@@ -1,6 +1,11 @@
 # Çırak settings for AtlasCAD. The models here are the project's defaults: Claude writes, Codex reviews.
 # A contributor's own model settings override them. See docs/DECISIONS.md D11.
 
+# The oldest çırak this repository accepts. Older ones stop before they start work. To update, run
+# `git pull` and `pnpm install` in your çırak folder. Every accepted version follows the order in D11.
+[cirak]
+minimum = 1
+
 [agents.operator]
 model = "claude:claude-opus-5-6"
 backup = "claude:claude-opus-5-6"
