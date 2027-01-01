@@ -12,7 +12,7 @@ struct HomeView: View {
     var body: some View {
         Group {
             if let url = open {
-                EditorView(url: url) { open = nil; refresh() }.id(url)
+                EditorView(model: EditorModel(url: url)) { open = nil; refresh() }.id(url)
             } else {
                 list
             }

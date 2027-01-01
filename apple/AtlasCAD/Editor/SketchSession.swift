@@ -46,6 +46,11 @@ struct SketchSession {
         if !sketch.entities.isEmpty { tool = .select }
     }
 
+    /// A tap on a drawing command. Tapping the active one returns to selecting.
+    mutating func toggle(_ command: SketchTool) {
+        tool = tool == command ? .select : command
+    }
+
     func display(grid: Double) -> SketchDisplay {
         SketchDisplay(frame: frame, sketch: sketch, grid: grid, isDefined: isDefined,
                       selection: selection, preview: preview, snap: snap)

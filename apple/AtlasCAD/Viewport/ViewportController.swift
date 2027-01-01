@@ -70,6 +70,10 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.camera = camera
         view.addSubview(overlay)
+        // The background has a light and a dark version.
+        _ = view.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: MTKView, _: UITraitCollection) in
+            view.setNeedsDisplay()
+        }
         addGestures()
     }
 
@@ -159,6 +163,8 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
     // MARK: Drawing
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        // Opening a panel changes the scale, and so the sketch grid.
+        onCameraChange?()
         view.setNeedsDisplay()
     }
 
@@ -173,6 +179,8 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
               let commands = renderer.queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
 
+        let isDark = view.traitCollection.userInterfaceStyle == .dark
+        renderer.drawBackground(isDark ? .dark : .light, into: encoder)
         if let scene {
             renderer.draw(scene, camera: camera, viewport: view.drawableSize,
                           edgeWidth: 1.25 * Double(view.contentScaleFactor),

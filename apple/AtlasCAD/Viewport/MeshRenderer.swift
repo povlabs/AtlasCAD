@@ -34,6 +34,24 @@ private struct SceneUniforms {
     var highlighted: UInt32
 }
 
+/// Vertical gradient behind the part, in linear colours because the render
+/// target is sRGB.
+struct ViewportBackground {
+    fileprivate let top: SIMD4<Float>
+    fileprivate let bottom: SIMD4<Float>
+
+    static let light = ViewportBackground(top: linear(0xd9dce2), bottom: linear(0xfefefe))
+    static let dark = ViewportBackground(top: linear(0x27323f), bottom: linear(0x4d5967))
+
+    private static func linear(_ hex: UInt32) -> SIMD4<Float> {
+        func channel(_ shift: UInt32) -> Float {
+            let value = Float((hex >> shift) & 0xff) / 255
+            return value <= 0.04045 ? value / 12.92 : powf((value + 0.055) / 1.055, 2.4)
+        }
+        return SIMD4(channel(16), channel(8), channel(0), 1)
+    }
+}
+
 /// Pipelines and draw calls, independent of any view so tests can render
 /// offscreen.
 final class MeshRenderer {
@@ -55,8 +73,10 @@ final class MeshRenderer {
 
     let device: MTLDevice
     let queue: MTLCommandQueue
+    private let backdrop: MTLRenderPipelineState
     private let surface: MTLRenderPipelineState
     private let edge: MTLRenderPipelineState
+    private let backdropDepth: MTLDepthStencilState
     private let surfaceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
 
@@ -94,8 +114,10 @@ final class MeshRenderer {
 
         self.device = device
         self.queue = queue
+        backdrop = try pipeline("backdrop")
         surface = try pipeline("surface")
         edge = try pipeline("edge")
+        backdropDepth = try depthState(.always, writes: false)
         surfaceDepth = try depthState(.less, writes: true)
         edgeDepth = try depthState(.lessEqual, writes: false)
     }
@@ -120,6 +142,16 @@ final class MeshRenderer {
                      indexCount: mesh.indices.count,
                      edges: edges.isEmpty ? nil : try buffer(edges, "edges"),
                      edgeCount: edges.count)
+    }
+
+    /// Fills the target. Call it before `draw`, in the same encoder.
+    func drawBackground(_ background: ViewportBackground, into encoder: MTLRenderCommandEncoder) {
+        let colors = [background.top, background.bottom]
+        encoder.setRenderPipelineState(backdrop)
+        encoder.setDepthStencilState(backdropDepth)
+        encoder.setCullMode(.none)
+        encoder.setFragmentBytes(colors, length: colors.count * MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
     /// `viewport` is the render target size in pixels.
