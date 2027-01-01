@@ -415,13 +415,7 @@ final class EditorModel: ObservableObject {
     /// Hands the finished sketch to a feature draft, with the sizes typed so far.
     /// The sketch stays open if they cannot hold. Skipping them remains possible.
     func finishSketch(for operation: PartFeature.Operation? = nil) {
-        guard canFinishSketch, var session else { return }
-        do {
-            try session.acceptOffers(typedOnly: true)
-        } catch {
-            notice = Notice(text: error.localizedDescription, kind: .problem)
-            return
-        }
+        guard canFinishSketch, let session = sessionWithTypedSizes() else { return }
         var next: Draft
         switch origin {
         case .new(let chosen):
@@ -442,13 +436,27 @@ final class EditorModel: ObservableObject {
         openSettings(next)
     }
 
+    /// The open sketch once the sizes typed so far are applied. Nil, with a
+    /// notice, if they cannot hold. They then wait to be corrected or skipped.
+    private func sessionWithTypedSizes() -> SketchSession? {
+        guard var next = session else { return nil }
+        do {
+            try next.acceptOffers(typedOnly: true)
+            return next
+        } catch {
+            notice = Notice(text: error.localizedDescription, kind: .problem)
+            return nil
+        }
+    }
+
     private func openSettings(_ next: Draft) {
         draft = next
         tab = .features
         previewDraft()
     }
 
-    /// Asks for the first size that fits the selection, or explains what to tap.
+    /// Asks for the first size that fits the selection. Without one it applies
+    /// the sizes typed so far, returns to selecting and explains what to tap.
     func smartDimension() {
         guard let session else { return }
         let size = session.sketch.actions(for: session.selection).first {
@@ -459,7 +467,9 @@ final class EditorModel: ObservableObject {
             request = .action(size)
             return
         }
-        if session.tool != .select { edit { $0.tool = .select } }
+        guard var next = sessionWithTypedSizes() else { return }
+        if next.tool != .select { next.tool = .select }
+        self.session = next
         notice = Notice(text: String(localized: "Tap a line, a circle, a point or two points, then Smart Dimension."),
                         kind: .hint)
     }

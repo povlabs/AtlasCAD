@@ -295,6 +295,30 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(sketch.measure(.distance, .curve(line), .curve(line))), 42.5, accuracy: 1e-6)
     }
 
+    /// Sizes that are typed but not set yet survive the return to selecting.
+    func testSmartDimensionKeepsTypedSizes() async throws {
+        let model = try await openEmpty()
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(30, 20))
+        let offers = try XCTUnwrap(model.session?.offers)
+        XCTAssertEqual(offers.count, 2)
+        model.edit { $0.typed[offers[0].id] = "40"; $0.typed[offers[1].id] = "" }
+        model.smartDimension()
+        // An empty field must be filled or skipped first, so nothing is lost.
+        XCTAssertEqual(model.notice?.kind, .problem)
+        XCTAssertEqual(model.session?.tool, .rectangle)
+        XCTAssertEqual(model.session?.typed[offers[0].id], "40")
+
+        model.edit { $0.typed[offers[1].id] = "30" }
+        model.smartDimension()
+        XCTAssertEqual(model.notice?.kind, .hint)
+        XCTAssertEqual(model.session?.tool, .select)
+        XCTAssertEqual(model.status, .fully)
+        model.finishSketch()
+        try await settle(model) { model.draft?.isChecked == true }
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, 40 * 30 * 10, accuracy: 0.01)
+    }
+
     func testStatusFollowsTheSizesOfARectangle() async throws {
         let model = try await openEmpty()
         XCTAssertNil(model.status)
