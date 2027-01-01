@@ -6,7 +6,7 @@ AtlasCAD is a native iPad app for designing mechanical parts offline. A portable
 
 ## Current state
 
-Release 0.1 authorized under D7 in `docs/DECISIONS.md`. By default Claude develops and coordinates and Codex reviews. Contributors may choose other models (D11). Stop before release 0.2. Record device results only when verified.
+Release 0.2 is authorized under D14 in `docs/DECISIONS.md`. Later releases need their own authorization. By default Claude develops and coordinates and Codex reviews. Contributors may choose other models (D11). Record device results only when verified.
 
 ## Source of truth
 
@@ -86,6 +86,8 @@ Repeat with `-Configuration Debug`. For a clean application build, pass a new di
 4. The implementer verifies its work and reports the diff, tests run and limitations. It makes no unrequested changes.
 5. Before acceptance, someone other than the author reviews the diff for correctness, architecture, performance, security and data integrity, and reruns applicable tests from a clean build. The reviewer may use the same model as the author, but must be a separate agent or a person. The default reviewer is Codex.
 6. The coordinator updates the docs, commits accepted work and continues within the approved milestone.
+
+**Reuse first (D12).** Before writing a component, look for an existing open-source one. Use it when its license, iPad support and quality fit. Write our own only where none does, and say why in the pull request. GPL code stays out while the project has no license.
 
 ## Approval
 
