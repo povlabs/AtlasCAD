@@ -110,7 +110,7 @@ struct SketchPanel: View {
                 .buttonStyle(CommandStyle(isLit: session.tool == .select, isFramed: true, fillsWidth: true))
                 .accessibilityAddTraits(session.tool == .select ? .isSelected : [])
             if !session.offers.isEmpty {
-                SizeForm(offers: session.offers, sketch: session.sketch, model: model)
+                SizeForm(model: model, session: session)
                     .id(session.offers.map(\.id))
             } else if !session.selection.isEmpty {
                 actions
@@ -156,34 +156,26 @@ struct SketchPanel: View {
 
 /// Exact sizes for what was just drawn.
 private struct SizeForm: View {
-    let offers: [SizeOffer]
-    let sketch: Sketch
     let model: EditorModel
-    @State private var texts: [UInt32: String] = [:]
+    let session: SketchSession
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(offers) { offer in
+            ForEach(session.offers) { offer in
                 Text(title(offer.label)).font(.subheadline).foregroundStyle(.secondary)
                 NumberField(title: title(offer.label),
-                            text: Binding(get: { texts[offer.id] ?? current(offer) }, set: { texts[offer.id] = $0 }))
+                            text: Binding(get: { session.text(of: offer) }, set: { text in
+                                // A field may report its own text again. That is not an entry.
+                                if text != model.session?.text(of: offer) { model.edit { $0.typed[offer.id] = text } }
+                            }))
             }
             HStack(spacing: 8) {
-                Button("Set") {
-                    let sizes = offers.compactMap { offer in
-                        Measure.parse(texts[offer.id] ?? current(offer)).map { (offer: offer, size: $0) }
-                    }
-                    model.edit { try $0.accept(sizes) }
-                }
-                .buttonStyle(CommandStyle(isLit: true, isFramed: true, fillsWidth: true))
+                Button("Set") { model.edit { try $0.acceptOffers() } }
+                    .buttonStyle(CommandStyle(isLit: true, isFramed: true, fillsWidth: true))
                 Button("Skip") { model.edit { $0.dismissOffers() } }
                     .buttonStyle(CommandStyle(isFramed: true, fillsWidth: true))
             }
         }
-    }
-
-    private func current(_ offer: SizeOffer) -> String {
-        sketch.measure(offer.kind, .curve(offer.curve), .curve(offer.curve)).map(Measure.field) ?? ""
     }
 
     private func title(_ label: SizeOffer.Label) -> LocalizedStringKey {

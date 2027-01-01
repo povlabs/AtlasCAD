@@ -309,8 +309,7 @@ final class EditorModel: ObservableObject {
         if session == nil {
             begin(operation)
         } else {
-            origin = .new(operation)
-            finishSketch()
+            finishSketch(for: operation)
         }
     }
 
@@ -413,18 +412,25 @@ final class EditorModel: ObservableObject {
         if case .settings(let start) = origin { openSettings(start) }
     }
 
-    /// Hands the finished sketch to a feature draft.
-    func finishSketch() {
-        guard canFinishSketch, let session else { return }
+    /// Hands the finished sketch to a feature draft, with the sizes typed so far.
+    /// The sketch stays open if they cannot hold. Skipping them remains possible.
+    func finishSketch(for operation: PartFeature.Operation? = nil) {
+        guard canFinishSketch, var session else { return }
+        do {
+            try session.acceptOffers(typedOnly: true)
+        } catch {
+            notice = Notice(text: error.localizedDescription, kind: .problem)
+            return
+        }
         var next: Draft
         switch origin {
         case .new(let chosen):
             var ids = document
             next = Draft(feature: PartFeature(id: ids.makeID(), plane: session.plane, sketch: session.sketch), isNew: true)
-            var operation = PartFeature.Operation.add
+            var usual = PartFeature.Operation.add
             // On a face a closed shape is usually a hole or a pocket.
-            if case .face = session.plane { operation = .cut }
-            next.feature.operation = chosen ?? operation
+            if case .face = session.plane { usual = .cut }
+            next.feature.operation = operation ?? chosen ?? usual
             if next.feature.operation == .cut { next.feature.extent = .throughAll }
         case .tree(let feature): next = Draft(feature: feature, isNew: false)
         case .settings(let start): next = start
@@ -479,8 +485,8 @@ final class EditorModel: ObservableObject {
     }
 
     private func sketchTap(at point: CGPoint) {
-        if let label = viewport?.overlay.labels.first(where: { $0.frame.insetBy(dx: -8, dy: -8).contains(point) }) {
-            request = .constraint(label.constraint)
+        if let constraint = viewport?.overlay.constraint(at: point) {
+            request = .constraint(constraint)
             return
         }
         guard let (p, reach) = place(point) else { return }

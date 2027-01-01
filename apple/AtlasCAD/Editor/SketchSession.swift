@@ -25,7 +25,9 @@ struct SketchSession {
     private(set) var redoStack: [Sketch] = []
     var tool = SketchTool.rectangle { didSet { selection = []; offers = []; cancelTouch() } }
     var selection: [PointRef] = [] { didSet { if !selection.isEmpty { offers = [] } } }
-    private(set) var offers: [SizeOffer] = []
+    private(set) var offers: [SizeOffer] = [] { didSet { typed = [:] } }
+    /// Text entered for the offers but not accepted yet, by offer.
+    var typed: [UInt32: String] = [:]
     private(set) var preview: [SketchEntity.Shape] = []
     private(set) var snap: SIMD2<Double>?
 
@@ -110,6 +112,24 @@ struct SketchSession {
         }
         try apply(next)
         offers = []
+    }
+
+    /// What the field of an offer shows: the typed text, or the drawn size.
+    func text(of offer: SizeOffer) -> String {
+        typed[offer.id] ?? sketch.measure(offer.kind, .curve(offer.curve), .curve(offer.curve)).map(Measure.field) ?? ""
+    }
+
+    /// Accepts the offers as their fields show them. With `typedOnly`, a field
+    /// that nobody changed adds no dimension. Keeps everything if one is no size.
+    mutating func acceptOffers(typedOnly: Bool = false) throws {
+        let chosen = typedOnly ? offers.filter { typed[$0.id] != nil } : offers
+        guard !chosen.isEmpty else { return }
+        var sizes: [(offer: SizeOffer, size: Double)] = []
+        for offer in chosen {
+            guard let size = Measure.parse(text(of: offer)), size > 0 else { throw SketchSessionError.notASize }
+            sizes.append((offer: offer, size: size))
+        }
+        try accept(sizes)
     }
 
     mutating func dismissOffers() { offers = [] }
@@ -265,8 +285,11 @@ struct SketchSession {
 }
 
 enum SketchSessionError: LocalizedError {
-    case alreadyDetermined
+    case alreadyDetermined, notASize
     var errorDescription: String? {
-        String(localized: "Other dimensions already determine this, so it was not added.")
+        switch self {
+        case .alreadyDetermined: return String(localized: "Other dimensions already determine this, so it was not added.")
+        case .notASize: return String(localized: "Enter every size as a number above 0, or skip the sizes.")
+        }
     }
 }

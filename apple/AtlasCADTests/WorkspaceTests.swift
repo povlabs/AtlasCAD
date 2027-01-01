@@ -216,7 +216,64 @@ final class WorkspaceTests: XCTestCase {
         }
     }
 
+    /// Confirm, Exit Sketch and the extrude commands take the sizes on screen.
+    func testFinishingKeepsTypedSizes() async throws {
+        let model = try await openEmpty()
+        let finishes: [(EditorModel) -> Void] = [{ $0.finishSketch() }, { $0.beginExtrude(.add) }]
+        for finish in finishes {
+            model.newSketch(on: .xy)
+            draw(model, .rectangle, .zero, SIMD2(30, 20))
+            let offers = try XCTUnwrap(model.session?.offers)
+            XCTAssertEqual(offers.count, 2)
+            model.edit { $0.typed[offers[0].id] = "40"; $0.typed[offers[1].id] = "3o" }
+            finish(model)
+            // Text that is no size must be corrected or skipped first.
+            XCTAssertNil(model.draft)
+            XCTAssertEqual(model.notice?.isError, true)
+            XCTAssertEqual(model.session?.typed[offers[0].id], "40")
+            model.edit { $0.typed[offers[1].id] = "30" }
+            finish(model)
+            try await settle(model) { model.draft?.isChecked == true }
+            XCTAssertEqual(try XCTUnwrap(model.mesh).volume, 40 * 30 * 10, accuracy: 0.01)
+            model.cancelDraft()
+        }
+    }
+
+    func testSkippedAndUntouchedSizesAddNoDimension() async throws {
+        let model = try await openEmpty()
+        for skips in [true, false] {
+            model.newSketch(on: .xy)
+            draw(model, .rectangle, .zero, SIMD2(30, 20))
+            if skips {
+                let first = try XCTUnwrap(model.session?.offers.first)
+                model.edit { $0.typed[first.id] = "40" }
+                model.edit { $0.dismissOffers() }
+            }
+            model.finishSketch()
+            let sketch = try XCTUnwrap(model.draft?.feature.sketch)
+            XCTAssertFalse(sketch.constraints.contains { $0.kind.hasValue })
+            model.cancelDraft()
+        }
+    }
+
     // MARK: Sketch commands
+
+    func testAShortDimensionTextIsAFingertipWide() throws {
+        let frame = try XCTUnwrap(KernelModel.basePlane(.xy))
+        var sketch = Sketch()
+        let line = try XCTUnwrap(sketch.addLine(from: Snap(position: SIMD2(-2.5, 0)), to: Snap(position: SIMD2(2.5, 0))))
+        let size = sketch.setDimension(.distance, .curve(line), .curve(line), to: 5)
+        let overlay = SketchOverlay(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
+        overlay.camera.face(frame)
+        overlay.sketch = SketchDisplay(frame: frame, sketch: sketch, grid: 1)
+        _ = UIGraphicsImageRenderer(bounds: overlay.bounds).image { _ in overlay.draw(overlay.bounds) }
+        let text = try XCTUnwrap(overlay.labels.first).frame
+        XCTAssertLessThan(text.width, 44)
+        for (x, y) in [(0.0, 0.0), (21, 0), (-21, 0), (0, 21), (0, -21), (21, 21), (-21, -21)] {
+            XCTAssertEqual(overlay.constraint(at: CGPoint(x: text.midX + x, y: text.midY + y)), size)
+        }
+        XCTAssertNil(overlay.constraint(at: CGPoint(x: text.midX, y: text.midY - 40)))
+    }
 
     func testSmartDimensionSizesTheSelection() async throws {
         let model = try await openEmpty()

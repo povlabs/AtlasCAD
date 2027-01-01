@@ -298,6 +298,17 @@
         }
       }
     },
+    "Enter every size as a number above 0, or skip the sizes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her ölçüyü 0'dan büyük bir sayı olarak gir ya da ölçüleri geç."
+          }
+        }
+      }
+    },
     "Enter size": {
       "extractionState": "manual",
       "localizations": {
@@ -976,6 +987,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seçmek için çizgiye veya noktaya dokun. Taşımak için noktayı sürükle. Değiştirmek için ölçüye dokun."
+          }
+        }
+      }
+    },
+    "The 3D view changed size, so the measurement was stopped.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3B görünümün boyutu değişti, bu yüzden ölçüm durduruldu."
           }
         }
       }

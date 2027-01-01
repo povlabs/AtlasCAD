@@ -35,6 +35,18 @@ final class SketchOverlay: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// The dimension whose text a finger means. Every text takes taps at least 8
+    /// points around it and on at least 44 × 44 points. The nearest one wins.
+    func constraint(at point: CGPoint) -> UInt32? {
+        func distance(_ frame: CGRect) -> CGFloat {
+            hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY))
+        }
+        return labels.filter { label in
+            label.frame.insetBy(dx: min(-8, (label.frame.width - 44) / 2), dy: min(-8, (label.frame.height - 44) / 2))
+                .contains(point)
+        }.min { distance($0.frame) < distance($1.frame) }?.constraint
+    }
+
     private func point(_ world: SIMD3<Double>) -> CGPoint? {
         camera.project(world, viewport: bounds.size)
     }
