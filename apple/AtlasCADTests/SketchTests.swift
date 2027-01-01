@@ -127,6 +127,30 @@ final class SketchTests: XCTestCase {
         XCTAssertThrowsError(try SketchDrag(s.sketch, point: .origin))
     }
 
+    func testTheEditorKnowsWhatIsFree() throws {
+        let (rectangle, corner) = try openRectangle()
+        // Opened again, as from a document.
+        var s = try SketchSession(feature: nil, plane: .xy, frame: rectangle.frame, sketch: rectangle.sketch)
+        let ids = s.sketch.entities.map(\.id)  // bottom, right, top, left
+        let expected: [UInt32: FreeParts] = [ids[0]: [], ids[1]: .end, ids[2]: [.start, .end], ids[3]: .start]
+        XCTAssertEqual(s.solved.free, expected)
+        try drag(&s, SIMD2(40, 30), SIMD2(40, 44))
+        XCTAssertEqual(try XCTUnwrap(s.sketch.position(corner)).y, 44, accuracy: 1e-3)
+        XCTAssertEqual(s.solved.free, expected)
+
+        // A height fixes the rest, and undo loosens it again.
+        s.selection = [.curve(ids[1])]
+        try s.perform(.dimension(.distance), size: 25)
+        XCTAssertTrue(s.isDefined)
+        XCTAssertTrue(s.solved.free.values.allSatisfy(\.isEmpty))
+        s.undo()
+        XCTAssertEqual(s.solved.free, expected)
+
+        var circle = Sketch()
+        circle.entities = [SketchEntity(id: 9, shape: .circle(center: SIMD2(3, 4), radius: 5))]
+        XCTAssertEqual(try SketchSolver.solve(circle).free, [9: [.center, .radius]])
+    }
+
     func testACancelledDragLeavesNoTrace() throws {
         var (s, corner) = try openRectangle()
         let before = s.sketch, undos = s.undoStack

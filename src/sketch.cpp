@@ -30,6 +30,14 @@ double cross(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
 double dot(Vec2 a, Vec2 b) { return a.x * b.x + a.y * b.y; }
 double length(Vec2 a) { return std::hypot(a.x, a.y); }
 
+// How many of Entity::v are in use.
+int valuesOf(const Entity& e) { return e.kind == EntityKind::Line ? 4 : 3; }
+// The point or size that Entity::v[i] belongs to.
+std::uint32_t partOf(const Entity& e, int i) {
+    if (e.kind == EntityKind::Line) return i < 2 ? FreeStart : FreeEnd;
+    return i < 2 ? FreeCenter : FreeRadius;
+}
+
 [[noreturn]] void invalid(const std::string& what) {
     throw std::invalid_argument("sketch: " + what);
 }
@@ -216,6 +224,23 @@ public:
 
     GCS::System& system() { return system_; }
     const std::vector<Entity>& values() const { return values_; }
+
+    // FreePart bits per entity: what the solver finds free to move, looking only
+    // at very small movements.
+    std::vector<std::uint32_t> free() const {
+        GCS::VEC_pD list;
+        system_.getDependentParams(list);
+        const std::unordered_set<const double*> loose(list.begin(), list.end());
+        std::vector<std::uint32_t> parts;
+        for (const Entity& e : values_) {
+            std::uint32_t bits = 0;
+            for (int i = 0; i < valuesOf(e); ++i) {
+                if (loose.count(&e.v[i]) != 0) bits |= partOf(e, i);
+            }
+            parts.push_back(bits);
+        }
+        return parts;
+    }
 
     // Starts again from other geometry of the same entities, with another target.
     // No constraint is added, so the solver keeps its diagnosis, the slow part of
@@ -406,30 +431,35 @@ bool solveFrom(std::vector<Entity>& entities, const std::vector<SketchConstraint
     return false;
 }
 
-// Moves every number by a repeatable amount, relative to the entity's size.
-std::vector<Entity> nudged(std::vector<Entity> entities, double step) {
-    double phase = 0.0;
+double sizeOf(const Entity& e) { return e.kind == EntityKind::Line ? length(along(e)) : e.v[2]; }
+
+// Moves every number of an entity by a repeatable share of amount(entity).
+template <class Amount>
+std::vector<Entity> shifted(std::vector<Entity> entities, const Amount& amount, double phase) {
     for (Entity& e : entities) {
-        const double size = e.kind == EntityKind::Line ? length(along(e)) : e.v[2];
-        for (int i = 0; i < (e.kind == EntityKind::Line ? 4 : 3); ++i) {
+        const double most = amount(e);
+        for (int i = 0; i < valuesOf(e); ++i) {
             phase += 2.399963;  // golden angle: no two neighbours move alike
-            e.v[i] += step * size * 0.5 * std::sin(phase);
+            e.v[i] += most * std::sin(phase);
         }
     }
     return entities;
 }
 
+// Relative to the entity's size.
+std::vector<Entity> nudged(const std::vector<Entity>& entities, double step) {
+    return shifted(entities, [step](const Entity& e) { return step * sizeOf(e) * 0.5; }, 0.0);
+}
+
 int parameters(const std::vector<Entity>& entities) {
     int count = 0;
-    for (const Entity& e : entities) count += e.kind == EntityKind::Line ? 4 : 3;
+    for (const Entity& e : entities) count += valuesOf(e);
     return count;
 }
 
 double extent(const std::vector<Entity>& entities) {
     double size = 0.0;
-    for (const Entity& e : entities) {
-        size = std::max(size, e.kind == EntityKind::Line ? length(along(e)) : e.v[2]);
-    }
+    for (const Entity& e : entities) size = std::max(size, sizeOf(e));
     return size;
 }
 
@@ -449,7 +479,44 @@ bool isImplied(const SketchConstraint& dropped, const std::vector<SketchConstrai
     return true;
 }
 
-// Freedom and implied constraints of one connected group at its solution.
+// Which of the suspected parts really move. Shifts the sketch, solves again and
+// compares. Used where the solver's own list is too long.
+std::vector<std::uint32_t> whatMoves(const std::vector<Entity>& solution,
+                                     const std::vector<SketchConstraint>& constraints,
+                                     const std::vector<std::uint32_t>& suspected) {
+    // In such a pose an error grows with the square root: turning a level line
+    // by h lengthens it only by h * h / (2 * length). So positions are this far
+    // off at most, at both ends of the comparison, and only more is movement.
+    double reach = extent(solution);
+    for (const SketchConstraint& c : constraints) reach = std::max(reach, std::fabs(c.value));
+    const double blur = 2.0 * std::sqrt(2.0 * kTolerance * reach);
+    // Well above the blur, but too small to turn a shape inside out.
+    const auto amount = [blur](const Entity& e) {
+        const double size = sizeOf(e);
+        return std::min(std::max(0.05 * size, 50.0 * blur), 0.2 * size);
+    };
+
+    std::vector<std::uint32_t> moving(solution.size(), 0);
+    bool any = false;
+    // One shift can miss a part by chance, so every direction that works counts.
+    for (const double phase : {0.0, 1.0, 2.0, 3.0}) {
+        std::vector<Entity> moved = shifted(solution, amount, phase);
+        if (!solveFrom(moved, constraints)) continue;
+        for (std::size_t k = 0; k < solution.size(); ++k) {
+            const Entity& e = solution[k];
+            const double limit = std::max(blur, 0.01 * amount(e));
+            for (int i = 0; i < valuesOf(e); ++i) {
+                if (std::fabs(moved[k].v[i] - e.v[i]) > limit) moving[k] |= partOf(e, i) & suspected[k];
+            }
+            any = any || moving[k] != 0;
+        }
+    }
+    // The caller knows that something is free. Too much is better than nothing.
+    return any ? moving : suspected;
+}
+
+// Freedom, free parts and implied constraints of one connected group at its
+// solution.
 //
 // The solver compares equations at this exact geometry, where different ones can
 // look alike: a level line has the same slope for its length and its width. So
@@ -459,8 +526,10 @@ bool isImplied(const SketchConstraint& dropped, const std::vector<SketchConstrai
 void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& constraints) {
     const int unknowns = parameters(solution.entities);
     std::vector<SketchConstraint> kept = constraints;
+    solution.free.assign(solution.entities.size(), 0);
     while (!kept.empty()) {
         std::set<std::uint32_t> suspects;
+        std::vector<std::uint32_t> loose;
         int freedom = 0;
         {
             Problem problem(solution.entities, kept, std::nullopt);
@@ -468,9 +537,11 @@ void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& con
             problem.system().getRedundant(tags);
             for (const std::uint32_t id : idsOf(tags, kept)) suspects.insert(id);
             freedom = problem.system().dofsNumber();
+            loose = problem.free();
         }
         solution.degreesOfFreedom = freedom;
         if (suspects.empty()) {
+            if (freedom > 0) solution.free = std::move(loose);
             return;
         }
         // The solver may blame the older of two equal constraints.
@@ -493,10 +564,17 @@ void diagnose(SketchSolution& solution, const std::vector<SketchConstraint>& con
             for (const SketchConstraint& c : kept) equations += c.kind == ConstraintKind::Coincident ? 2 : 1;
             const int surplus = std::max(0, freedom - unknowns + equations);
             solution.degreesOfFreedom = std::max(0, freedom - std::min(blamed, surplus));
+            if (solution.degreesOfFreedom > 0) {
+                solution.free = whatMoves(solution.entities, kept, loose);
+            }
             return;
         }
     }
     solution.degreesOfFreedom = unknowns;
+    for (std::size_t k = 0; k < solution.entities.size(); ++k) {
+        const Entity& e = solution.entities[k];
+        for (int i = 0; i < valuesOf(e); ++i) solution.free[k] |= partOf(e, i);
+    }
 }
 
 // Geometry for one group without a drag. Tries `start` first, then `entities`.
@@ -541,7 +619,7 @@ std::vector<Entity> pull(Problem& problem, const std::vector<Entity>& entities,
 SketchSolution solveGroup(const std::vector<Entity>& entities,
                           const std::vector<SketchConstraint>& constraints,
                           const std::optional<Drag>& drag, bool wantDiagnosis) {
-    SketchSolution solution{{}, 0, {}};
+    SketchSolution solution{{}, 0, {}, {}};
     if (drag) {
         Problem problem(entities, constraints, drag);
         bool direct = false;
@@ -652,7 +730,8 @@ SketchSolution solveSketch(const std::vector<Entity>& entities,
 
     // Groups are independent, so a change in one never moves another, and a drag
     // costs no more than the group it pulls.
-    SketchSolution solution{entities, drag ? -1 : 0, {}};
+    SketchSolution solution{entities, drag ? -1 : 0, {}, {}};
+    if (!drag) solution.free.resize(entities.size());
     for (const Group& group : connectedGroups(entities, constraints, at)) {
         std::vector<Entity> members;
         bool pulled = false;
@@ -664,6 +743,7 @@ SketchSolution solveSketch(const std::vector<Entity>& entities,
             solveGroup(members, group.constraints, pulled ? drag : std::nullopt, !drag);
         for (std::size_t k = 0; k < group.entities.size(); ++k) {
             solution.entities[group.entities[k]] = part.entities[k];
+            if (!drag) solution.free[group.entities[k]] = part.free[k];
         }
         if (!drag) solution.degreesOfFreedom += part.degreesOfFreedom;
         solution.redundant.insert(solution.redundant.end(), part.redundant.begin(), part.redundant.end());

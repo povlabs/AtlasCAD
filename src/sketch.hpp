@@ -56,10 +56,19 @@ struct Drag {
     double x, y;
 };
 
+// What can still move on an entity, as bits.
+enum FreePart : std::uint32_t {
+    FreeStart = 1,
+    FreeEnd = 2,
+    FreeCenter = 4,
+    FreeRadius = 8,
+};
+
 struct SketchSolution {
     std::vector<Entity> entities;  // same order as the input
     int degreesOfFreedom;                  // -1 after a drag, which skips the diagnosis
     std::vector<std::uint32_t> redundant;  // satisfied, but already implied
+    std::vector<std::uint32_t> free;  // FreePart bits per entity, input order; empty after a drag
 };
 
 // Constraints that cannot hold together.

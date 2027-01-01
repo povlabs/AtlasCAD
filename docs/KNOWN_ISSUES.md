@@ -8,6 +8,13 @@ OCCT 8.0.2 [gp_Trsf::Invert](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_
 
 A drag keeps its solver, but PlaneGCS still solves dense matrices for every frame. The chain of 200 linked lines takes about 30 ms a frame on the desktop, more than the 16.7 ms that 60 frames a second allow, and its first frame also waits about 270 ms for the setup. Times are in [progress](PROGRESS.md). A faster way to solve long chains needs its own ticket.
 
+## Free points and sizes are judged from small movements · 2027-01-02
+
+The solver reports what can still move by looking at very small movements from the present pose ([#25](https://github.com/povlabs/AtlasCAD/issues/25)).
+
+- **Turning points.** A point at the end of its travel, such as a slider whose crank is fully stretched, can be reported as fixed although a larger movement is possible.
+- **Poses where equations look alike**, such as a line that touches a circle at its own end. Here the sketch is shifted, solved again and compared. A part that moves less than the solver can tell apart there, about 0.01 mm on a 100 mm sketch, can be reported as fixed.
+
 ## Risk register
 
 See [progress](PROGRESS.md) for completed checks. R1 is resolved for the pinned Windows configuration. The Phase 1 checks for R2, R3, R9 and R10 passed for the reference fixture. General modelling, import isolation and device behaviour remain open.

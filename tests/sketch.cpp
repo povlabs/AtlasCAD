@@ -246,6 +246,245 @@ void testSingularStarts() {
     CHECK(near(opening, 0, 1e-6));
 }
 
+// The sketches of the #5 report. Each answer is worked out by hand.
+struct FreeCase {
+    const char* name;
+    std::vector<Entity> entities;
+    std::vector<SketchConstraint> constraints;
+    int freedom;
+    std::vector<std::uint32_t> free;  // FreePart bits, in entity order
+    std::size_t repeats = 0;          // constraints that others imply
+
+    std::uint32_t add(Entity e) {
+        e.id = static_cast<std::uint32_t>(entities.size()) + 1;
+        entities.push_back(e);
+        return e.id;
+    }
+    void rule(ConstraintKind kind, Reference a, Reference b, double value = 0) {
+        constraints.push_back({static_cast<std::uint32_t>(constraints.size()) + 1, kind, a, b, value});
+    }
+    void size(std::uint32_t id, double value) { rule(ConstraintKind::Distance, whole(id), whole(id), value); }
+    // Bottom, right, top, left. Returns the bottom; the others follow. No sizes.
+    std::uint32_t rectangle(double x, double y, double w, double h) {
+        const std::uint32_t first = add(line(0, x, y, x + w, y));
+        add(line(0, x + w, y, x + w, y + h));
+        add(line(0, x + w, y + h, x, y + h));
+        add(line(0, x, y + h, x, y));
+        for (std::uint32_t i = 0; i < 4; ++i) {
+            rule(ConstraintKind::Coincident, end(first + i), start(first + (i + 1) % 4));
+            rule(i % 2 == 0 ? ConstraintKind::Horizontal : ConstraintKind::Vertical, whole(first + i), whole(first + i));
+        }
+        return first;
+    }
+    // Three lines joined end to end, with sides of 30, 40 and 50 from the origin.
+    void triangle() {
+        add(line(0, 0, 0, 30, 0));
+        add(line(0, 30, 0, 30, 40));
+        add(line(0, 30, 40, 0, 0));
+        for (std::uint32_t i = 1; i <= 3; ++i) {
+            rule(ConstraintKind::Coincident, end(i), start(i % 3 + 1));
+            size(i, 20 + 10.0 * i);
+        }
+        rule(ConstraintKind::Coincident, start(1), kOrigin);
+    }
+};
+
+constexpr std::uint32_t kEnds = FreeStart | FreeEnd;
+constexpr std::uint32_t kCircle = FreeCenter | FreeRadius;
+
+// Solves without a drag and checks freedom, free parts and repeats.
+void checkFree(const FreeCase& c, const char* drawn) {
+    const SketchSolution s = solveSketch(c.entities, c.constraints);
+    const bool same = s.degreesOfFreedom == c.freedom && s.free == c.free && s.redundant.size() == c.repeats;
+    if (!same) {
+        std::fprintf(stderr, "%s, %s: freedom %d, %zu repeats, free", c.name, drawn, s.degreesOfFreedom,
+                     s.redundant.size());
+        for (const std::uint32_t parts : s.free) std::fprintf(stderr, " %u", parts);
+        std::fprintf(stderr, "\n");
+    }
+    CHECK(same);
+    const bool any = std::any_of(s.free.begin(), s.free.end(), [](std::uint32_t parts) { return parts != 0; });
+    CHECK(any == (s.degreesOfFreedom > 0));
+}
+
+// As given, and drawn a little off so that the solver has to move it.
+void checkFree(const FreeCase& c) {
+    checkFree(c, "exact");
+    FreeCase rough = c;
+    double phase = 0;
+    for (Entity& e : rough.entities) {
+        const double size = e.kind == EntityKind::Line ? std::hypot(e.v[2] - e.v[0], e.v[3] - e.v[1]) : e.v[2];
+        for (int i = 0; i < (e.kind == EntityKind::Line ? 4 : 3); ++i) e.v[i] += 0.01 * size * std::sin(phase += 1.3);
+    }
+    checkFree(rough, "rough");
+}
+
+void testDefinedSketchesHaveNothingFree() {
+    const auto sized = [](const char* name) {  // 100 x 60 on the origin
+        FreeCase c{name, {}, {}, 0, {0, 0, 0, 0}};
+        c.rectangle(0, 0, 100, 60);
+        c.rule(ConstraintKind::Coincident, start(1), kOrigin);
+        c.size(1, 100);
+        c.size(2, 60);
+        return c;
+    };
+    checkFree(sized("rectangle"));
+
+    FreeCase hole = sized("hole at the crossing of the diagonals");
+    hole.add(line(0, 0, 0, 100, 60));
+    hole.add(line(0, 100, 0, 0, 60));
+    hole.add(circle(0, 50, 30, 10));
+    hole.rule(ConstraintKind::Coincident, start(5), start(1));
+    hole.rule(ConstraintKind::Coincident, end(5), start(3));
+    hole.rule(ConstraintKind::Coincident, start(6), start(2));
+    hole.rule(ConstraintKind::Coincident, end(6), start(4));
+    hole.rule(ConstraintKind::PointOn, center(7), whole(5));
+    hole.rule(ConstraintKind::PointOn, center(7), whole(6));
+    hole.rule(ConstraintKind::Diameter, whole(7), whole(7), 20);
+    hole.free.resize(7);
+    checkFree(hole);
+
+    FreeCase triangle{"triangle 30-40-50", {}, {}, 0, {0, 0, 0}};
+    triangle.triangle();
+    triangle.rule(ConstraintKind::Horizontal, whole(1), whole(1));
+    checkFree(triangle);
+
+    // The circle carries the width over to the height.
+    FreeCase touching{"circle touching a square", {}, {}, 0, {0, 0, 0, 0, 0}};
+    touching.rectangle(0, 0, 50, 50);
+    touching.add(circle(0, 25, 25, 25));
+    touching.rule(ConstraintKind::Coincident, start(1), kOrigin);
+    touching.size(1, 50);
+    for (std::uint32_t i = 1; i <= 4; ++i) touching.rule(ConstraintKind::Tangent, whole(i), whole(5));
+    checkFree(touching);
+
+    // Five sketches that repeat something.
+    FreeCase widths = sized("both widths");
+    widths.size(3, 100);
+    widths.repeats = 1;
+    checkFree(widths);
+
+    FreeCase parallel = sized("opposite sides also parallel");
+    parallel.rule(ConstraintKind::Parallel, whole(1), whole(3));
+    parallel.repeats = 1;
+    checkFree(parallel);
+
+    FreeCase twice = sized("two repeats in one rectangle");
+    twice.size(3, 100);
+    twice.size(4, 60);
+    twice.repeats = 2;
+    checkFree(twice);
+
+    FreeCase apart = sized("one repeat in each of two rectangles");
+    apart.size(3, 100);
+    const std::uint32_t second = apart.rectangle(150, 20, 40, 30);
+    apart.rule(ConstraintKind::DistanceX, kOrigin, start(second), 150);
+    apart.rule(ConstraintKind::DistanceY, kOrigin, start(second), 20);
+    apart.size(second, 40);
+    apart.size(second + 1, 30);
+    apart.size(second + 3, 30);
+    apart.repeats = 2;
+    apart.free.resize(8);
+    checkFree(apart);
+
+    FreeCase height = touching;
+    height.name = "inscribed circle and repeated height";
+    height.size(2, 50);
+    height.repeats = 1;
+    checkFree(height);
+}
+
+void testLooseParts() {
+    FreeCase tilting{"triangle without a level base", {}, {}, 1, {FreeEnd, kEnds, FreeStart}};
+    tilting.triangle();
+    checkFree(tilting);
+
+    FreeCase open{"rectangle without a height", {}, {}, 1, {0, FreeEnd, kEnds, FreeStart}};
+    open.rectangle(0, 0, 100, 60);
+    open.rule(ConstraintKind::Coincident, start(1), kOrigin);
+    open.size(1, 100);
+    checkFree(open);
+
+    FreeCase loose = open;
+    loose.name = "defined rectangle and a loose circle";
+    loose.size(2, 60);
+    loose.add(circle(0, 150, 20, 8));
+    loose.freedom = 3;
+    loose.free = {0, 0, 0, 0, kCircle};
+    checkFree(loose);
+
+    FreeCase turning{"line of length 50", {}, {}, 1, {FreeEnd}};
+    turning.add(line(0, 0, 0, 40, 30));
+    turning.size(1, 50);
+    turning.rule(ConstraintKind::Coincident, start(1), kOrigin);
+    checkFree(turning);
+
+    // A repeat does not hide what is loose.
+    FreeCase repeated = open;
+    repeated.name = "rectangle without a height, width repeated";
+    repeated.size(3, 100);
+    repeated.repeats = 1;
+    checkFree(repeated);
+
+    CHECK(solveSketch({}, {}).free.empty());
+    CHECK(solveSketch(open.entities, open.constraints, Drag{end(2), 100, 70}).free.empty());
+}
+
+// Poses where different equations look alike, so the solver's own list of free
+// values is too long.
+void testSingularFreeParts() {
+    for (const double size : {1e4, 100.0, 1.0, 0.05}) {
+        FreeCase level{"level line with two lengths", {}, {}, 0, {0}};
+        level.add(line(0, 0, 0, size, 0));
+        level.size(1, size);
+        level.rule(ConstraintKind::DistanceX, start(1), end(1), size);
+        FreeCase adrift = level;
+        level.rule(ConstraintKind::Coincident, start(1), kOrigin);
+        checkFree(level);
+        adrift.name = "the same line adrift";
+        adrift.freedom = 2;
+        adrift.free = {kEnds};
+        checkFree(adrift);
+
+        // The same with something loose hanging from its end.
+        level.name = "level line and a loose one joined to it";
+        level.add(line(0, size, 0, size * 1.5, size));
+        level.rule(ConstraintKind::Coincident, end(1), start(2));
+        level.freedom = 2;
+        level.free = {0, FreeEnd};
+        checkFree(level);
+    }
+
+    // Circle 1 on the origin with a given diameter and circle 2 level with it at
+    // a given distance. Two lines touch both circles and end on them.
+    for (const double scale : {10.0, 1.0, 0.1}) {
+        for (const double radius : {10.0, 10.0001, 14.0}) {
+            FreeCase slot{"slot", {}, {}, 1, {0, FreeRadius, kEnds, kEnds}};
+            slot.add(circle(0, 0, 0, 10 * scale));
+            slot.add(circle(0, 60 * scale, 0, radius * scale));
+            slot.add(line(0, 0, 10 * scale, 60 * scale, radius * scale));
+            slot.add(line(0, 0, -10 * scale, 60 * scale, -radius * scale));
+            slot.rule(ConstraintKind::Coincident, center(1), kOrigin);
+            slot.rule(ConstraintKind::Diameter, whole(1), whole(1), 20 * scale);
+            slot.rule(ConstraintKind::Horizontal, center(1), center(2));
+            slot.rule(ConstraintKind::Distance, center(1), center(2), 60 * scale);
+            for (const std::uint32_t side : {3u, 4u}) {
+                slot.rule(ConstraintKind::Tangent, whole(side), whole(1));
+                slot.rule(ConstraintKind::Tangent, whole(side), whole(2));
+                slot.rule(ConstraintKind::PointOn, start(side), whole(1));
+                slot.rule(ConstraintKind::PointOn, end(side), whole(2));
+            }
+            checkFree(slot);
+            slot.name = "slot with equal circles";
+            slot.entities[1].v[2] = 10 * scale;
+            slot.rule(ConstraintKind::Equal, whole(1), whole(2));
+            slot.freedom = 0;
+            slot.free = {0, 0, 0, 0};
+            checkFree(slot);
+        }
+    }
+}
+
 // A grid of joined rectangles, and many loose lines, stay quick to drag.
 void testDragTime() {
     std::vector<Entity> entities;
@@ -453,6 +692,9 @@ int main() {
         testRelations();
         testDrag();
         testSingularStarts();
+        testDefinedSketchesHaveNothingFree();
+        testLooseParts();
+        testSingularFreeParts();
         testDragTime();
         testSessionMatchesSolve();
         testSessionRefusals();

@@ -26,8 +26,8 @@
  * Threads
  *   Calls may come from any thread. Create, open and export run one at a time
  *   behind an internal lock and can be slow: keep them off the main thread.
- *   Sketch solving and drag sessions share a second lock, so they never wait
- *   for a rebuild.
+ *   Sketch solving, free values and drag sessions share a second lock, so they
+ *   never wait for a rebuild.
  *   The caller must ensure that no other call is using a model or a drag session
  *   when it is destroyed.
  */
@@ -158,6 +158,45 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity *entities,
                                 atlas_sketch_result *out_result,
                                 char *error_message,
                                 uint64_t error_capacity);
+
+/* What can still move on an entity, as bits. */
+#define ATLAS_FREE_START 1  /* line */
+#define ATLAS_FREE_END 2    /* line */
+#define ATLAS_FREE_CENTER 4 /* circle */
+#define ATLAS_FREE_RADIUS 8 /* circle */
+
+/*
+ * As atlas_sketch_solve without a drag, and also fills out_free with
+ * ATLAS_FREE_* bits for each entity, in input order. 0 means that nothing on the
+ * entity can move. A point is free if it can move in any direction. Some bit is
+ * set exactly when degrees_of_freedom is above 0.
+ *
+ * Freedom is judged from very small movements, so a point at the end of its
+ * travel can count as fixed.
+ *
+ * Ownership  The caller owns every buffer. Nothing is kept after the call.
+ *            out_free must not overlap another buffer. free_capacity counts
+ *            elements and must be at least entity_count; further elements are
+ *            left alone.
+ * Lifetime   The bits describe the constraints, not one position. They stay
+ *            valid while atlas_sketch_drag_move moves the sketch. Any other
+ *            change to the sketch needs a new call.
+ * Threads    Calls may come from any thread, also during a drag.
+ *
+ * On failure out_free is unchanged, also for ATLAS_ERROR_CONFLICT, which reports
+ * the contradicting constraints as atlas_sketch_solve does.
+ */
+atlas_status atlas_sketch_analyze(const atlas_sketch_entity *entities,
+                                  uint64_t entity_count,
+                                  const atlas_sketch_constraint *constraints,
+                                  uint64_t constraint_count,
+                                  atlas_sketch_entity *out_entities,
+                                  uint32_t *out_free,
+                                  uint64_t free_capacity,
+                                  uint32_t *out_constraint_ids,
+                                  atlas_sketch_result *out_result,
+                                  char *error_message,
+                                  uint64_t error_capacity);
 
 /*
  * A drag session pulls one point of one sketch through many targets. It builds

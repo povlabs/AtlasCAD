@@ -1,12 +1,25 @@
 import AtlasCADCore
 import Foundation
 
+/// What can still move on an entity: the ends of a line, or the centre and size
+/// of a circle.
+struct FreeParts: OptionSet, Equatable {
+    let rawValue: UInt32
+    static let start = FreeParts(rawValue: UInt32(ATLAS_FREE_START))
+    static let end = FreeParts(rawValue: UInt32(ATLAS_FREE_END))
+    static let center = FreeParts(rawValue: UInt32(ATLAS_FREE_CENTER))
+    static let radius = FreeParts(rawValue: UInt32(ATLAS_FREE_RADIUS))
+}
+
 struct SolvedSketch: Equatable {
     var sketch: Sketch
     /// Zero when the sketch is fully defined. Not counted after a drag.
     var freedom: Int
     /// Constraints that others already imply.
     var implied: Set<UInt32>
+    /// By entity ID. An entity that cannot move has an empty set. Not worked out
+    /// by a solve with a drag.
+    var free: [UInt32: FreeParts]
 }
 
 enum SketchError: LocalizedError, Equatable {
@@ -47,18 +60,17 @@ enum SketchSolver {
         let entityCount = UInt64(entities.count), ruleCount = UInt64(rules.count)
         let messageCount = UInt64(message.count)
         let input = entities
+        var parts = [UInt32](repeating: 0, count: entities.count)
 
-        func run(_ pull: UnsafePointer<atlas_sketch_drag>?) -> atlas_status {
-            atlas_sketch_solve(input, entityCount, rules, ruleCount, pull, &entities, &ids, &result,
-                               &message, messageCount)
-        }
         let status: atlas_status
         if let drag {
             var pull = atlas_sketch_drag(entity: drag.point.entity, point: drag.point.role.rawValue,
                                          x: drag.to.x, y: drag.to.y)
-            status = withUnsafePointer(to: &pull) { run($0) }
+            status = atlas_sketch_solve(input, entityCount, rules, ruleCount, &pull, &entities, &ids, &result,
+                                        &message, messageCount)
         } else {
-            status = run(nil)
+            status = atlas_sketch_analyze(input, entityCount, rules, ruleCount, &entities, &parts, entityCount,
+                                          &ids, &result, &message, messageCount)
         }
 
         let named = Set(ids.prefix(Int(result.constraint_count)))
@@ -67,7 +79,11 @@ enum SketchSolver {
         for index in solved.entities.indices {
             solved.entities[index].take(entities[index])
         }
-        return SolvedSketch(sketch: solved, freedom: Int(result.degrees_of_freedom), implied: named)
+        var free: [UInt32: FreeParts] = [:]
+        if drag == nil {
+            for (entity, bits) in zip(solved.entities, parts) { free[entity.id] = FreeParts(rawValue: bits) }
+        }
+        return SolvedSketch(sketch: solved, freedom: Int(result.degrees_of_freedom), implied: named, free: free)
     }
 }
 

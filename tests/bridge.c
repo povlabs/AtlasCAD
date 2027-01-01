@@ -618,12 +618,116 @@ static void test_drag_session(void)
 }
 
 #define DRAG_THREADS 5
+#define FREE_THREADS 3
 
 typedef struct drag_job {
-    atlas_sketch_drag_session *session;
+    atlas_sketch_drag_session *session; /* NULL: ask for free values instead */
     double x, y; /* first target */
     int wrong;   /* only its own thread writes this */
 } drag_job;
+
+/* The top right corner is free, and so is the circle, but only the width is given
+ * here, twice. */
+#define OPEN_RULES (DRAG_RULES + 2)
+static const uint32_t open_free[DRAG_ENTITIES] = {
+    0, ATLAS_FREE_END, ATLAS_FREE_START | ATLAS_FREE_END, ATLAS_FREE_START,
+    ATLAS_FREE_CENTER | ATLAS_FREE_RADIUS};
+
+static void open_rules(atlas_sketch_constraint *rules)
+{
+    memcpy(rules, drag_rules, sizeof drag_rules);
+    rules[DRAG_RULES] = (atlas_sketch_constraint){20, ATLAS_CONSTRAINT_DISTANCE, 11, 0, 11, 0, 45};
+    rules[DRAG_RULES + 1] = (atlas_sketch_constraint){21, ATLAS_CONSTRAINT_DISTANCE, 23, 0, 23, 0, 45};
+}
+
+static void test_free_values(void)
+{
+    atlas_sketch_entity solved[DRAG_ENTITIES], out[DRAG_ENTITIES], out_before[DRAG_ENTITIES];
+    atlas_sketch_constraint rules[OPEN_RULES];
+    atlas_sketch_result expected, result, result_before;
+    uint32_t solved_ids[OPEN_RULES], ids[OPEN_RULES], ids_before[OPEN_RULES];
+    uint32_t parts[DRAG_ENTITIES + 1], parts_before[DRAG_ENTITIES + 1];
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "stale";
+
+    /* The same answer as a plain solve, and the flags besides. */
+    open_rules(rules);
+    memset(ids, 0x55, sizeof ids);
+    memset(solved_ids, 0x55, sizeof solved_ids);
+    memset(parts, 0x55, sizeof parts);
+    CHECK(atlas_sketch_solve(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, NULL, solved, solved_ids, &expected,
+                             NULL, 0) == ATLAS_OK);
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, DRAG_ENTITIES + 1, ids,
+                               &result, message, sizeof message) == ATLAS_OK);
+    CHECK(message[0] == '\0');
+    CHECK(memcmp(out, solved, sizeof out) == 0 && memcmp(ids, solved_ids, sizeof ids) == 0);
+    CHECK(fabs(out[1].v[0] - 45) < 1e-6);
+    CHECK(result.degrees_of_freedom == 4 && expected.degrees_of_freedom == 4);
+    CHECK(result.constraint_count == 1 && expected.constraint_count == 1);
+    CHECK(memcmp(parts, open_free, sizeof open_free) == 0);
+    CHECK(parts[DRAG_ENTITIES] == 0x55555555u);
+
+    /* Refused calls write nothing. */
+    memset(out, 0x55, sizeof out);
+    memset(ids, 0x55, sizeof ids);
+    memset(parts, 0x55, sizeof parts);
+    memset(&result, 0x55, sizeof result);
+    memcpy(out_before, out, sizeof out);
+    memcpy(ids_before, ids, sizeof ids);
+    memcpy(parts_before, parts, sizeof parts);
+    memcpy(&result_before, &result, sizeof result);
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, NULL, DRAG_ENTITIES, ids,
+                               &result, message, sizeof message) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(message[0] != '\0');
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, DRAG_ENTITIES - 1, ids,
+                               &result, message, sizeof message) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, 0, ids, &result, NULL, 0)
+          == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, NULL, parts, DRAG_ENTITIES, ids,
+                               &result, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, DRAG_ENTITIES, NULL,
+                               &result, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, DRAG_ENTITIES, ids, NULL,
+                               NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_analyze(NULL, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, DRAG_ENTITIES, ids, &result,
+                               NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(memcmp(&result, &result_before, sizeof result) == 0 && memcmp(ids, ids_before, sizeof ids) == 0);
+
+    /* A contradiction names its constraints, as in a plain solve. */
+    rules[DRAG_RULES + 1].value = 46;
+    CHECK(atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, OPEN_RULES, out, parts, DRAG_ENTITIES, ids,
+                               &result, NULL, 0) == ATLAS_ERROR_CONFLICT);
+    CHECK(result.constraint_count > 0);
+    CHECK(memcmp(out, out_before, sizeof out) == 0 && memcmp(parts, parts_before, sizeof parts) == 0);
+
+    CHECK(atlas_sketch_analyze(NULL, 0, NULL, 0, NULL, NULL, 0, NULL, &result, NULL, 0) == ATLAS_OK);
+    CHECK(result.degrees_of_freedom == 0 && result.constraint_count == 0);
+}
+
+/* Free values of a sketch of its own: this thread's width, and the height too in
+ * every second round. */
+static void analyze_many(drag_job *job)
+{
+    atlas_sketch_constraint rules[OPEN_RULES];
+    atlas_sketch_entity out[DRAG_ENTITIES];
+    atlas_sketch_result result;
+    uint32_t ids[OPEN_RULES], parts[DRAG_ENTITIES];
+    int i;
+    open_rules(rules);
+    rules[DRAG_RULES].value = job->x;
+    for (i = 0; i < 100; ++i) {
+        static const uint32_t fixed_free[DRAG_ENTITIES] = {0, 0, 0, 0, ATLAS_FREE_CENTER | ATLAS_FREE_RADIUS};
+        const int fixed = i % 2;
+        const double height = fixed ? job->y : 30;
+        rules[DRAG_RULES + 1] = (atlas_sketch_constraint){21, ATLAS_CONSTRAINT_DISTANCE, 7, 0, 7, 0, job->y};
+        if (atlas_sketch_analyze(drag_sketch, DRAG_ENTITIES, rules, DRAG_RULES + 1 + (uint64_t)fixed, out, parts,
+                                 DRAG_ENTITIES, ids, &result, NULL, 0) != ATLAS_OK
+            || result.degrees_of_freedom != (fixed ? 3 : 4) || result.constraint_count != 0
+            || memcmp(parts, fixed ? fixed_free : open_free, sizeof parts) != 0
+            || !is_dragged_to(out, job->x, height)) {
+            ++job->wrong;
+        }
+    }
+}
 
 static void drag_many(drag_job *job)
 {
@@ -638,11 +742,20 @@ static void drag_many(drag_job *job)
     }
 }
 
+static void run_job(drag_job *job)
+{
+    if (job->session != NULL) {
+        drag_many(job);
+    } else {
+        analyze_many(job);
+    }
+}
+
 #ifdef _WIN32
 typedef HANDLE thread_handle;
 static DWORD WINAPI drag_thread(LPVOID job)
 {
-    drag_many(job);
+    run_job(job);
     return 0;
 }
 static int start_thread(thread_handle *thread, drag_job *job)
@@ -659,7 +772,7 @@ static void join_thread(thread_handle thread)
 typedef pthread_t thread_handle;
 static void *drag_thread(void *job)
 {
-    drag_many(job);
+    run_job(job);
     return NULL;
 }
 static int start_thread(thread_handle *thread, drag_job *job)
@@ -672,24 +785,25 @@ static void join_thread(thread_handle thread)
 }
 #endif
 
-/* The first two threads share one session; the others have their own. */
-static void test_concurrent_drags(void)
+/* The first two threads share one session and the next ones have their own. The
+ * last ones ask for free values meanwhile. */
+static void test_concurrent_calls(void)
 {
-    drag_job jobs[DRAG_THREADS];
-    thread_handle threads[DRAG_THREADS];
-    int started[DRAG_THREADS];
+    drag_job jobs[DRAG_THREADS + FREE_THREADS];
+    thread_handle threads[DRAG_THREADS + FREE_THREADS];
+    int started[DRAG_THREADS + FREE_THREADS];
     int i;
-    for (i = 0; i < DRAG_THREADS; ++i) {
-        jobs[i].session = i == 1 ? jobs[0].session : begin_drag();
+    for (i = 0; i < DRAG_THREADS + FREE_THREADS; ++i) {
+        jobs[i].session = i >= DRAG_THREADS ? NULL : i == 1 ? jobs[0].session : begin_drag();
         jobs[i].x = 20 + 15 * i;
-        jobs[i].y = 90 - 15 * i;
+        jobs[i].y = 130 - 15 * i;
         jobs[i].wrong = 0;
     }
-    for (i = 0; i < DRAG_THREADS; ++i) {
+    for (i = 0; i < DRAG_THREADS + FREE_THREADS; ++i) {
         started[i] = start_thread(&threads[i], &jobs[i]);
         CHECK(started[i]);
     }
-    for (i = 0; i < DRAG_THREADS; ++i) {
+    for (i = 0; i < DRAG_THREADS + FREE_THREADS; ++i) {
         if (started[i]) {
             join_thread(threads[i]);
         }
@@ -762,7 +876,8 @@ int main(void)
     remove_utf8(STAGED);
     test_drawn_part();
     test_drag_session();
-    test_concurrent_drags();
+    test_free_values();
+    test_concurrent_calls();
 
     free_mesh(&first);
     free(text);

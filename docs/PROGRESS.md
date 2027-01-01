@@ -1,5 +1,20 @@
 # Progress
 
+## 2027-01-02 · Which points and sizes can still move
+
+A full solve now also reports, for each entity, whether its start, end, centre or radius can still move ([#25](https://github.com/povlabs/AtlasCAD/issues/25)). The C call is `atlas_sketch_analyze`, and the app's solved sketch carries the result. No colours changed.
+
+| Sketches from the #5 report | Reported as free |
+| --- | --- |
+| Nine fully defined ones, five of them with repeated constraints | Nothing |
+| Four under-defined ones | Exactly the expected points and sizes |
+| Level line on the origin with length 100 and horizontal distance 100 | Nothing |
+| Slot built from lines and circles, one diameter given | The second circle's radius and both ends of both lines. One freedom is left. |
+
+Each was solved as drawn and again drawn slightly off. The level line was also checked from 0.05 mm to 10 m, and the slot at three sizes. The two slots that need an angle constraint are left out, because AtlasCAD has none yet. [Known issues](KNOWN_ISSUES.md) lists the limits.
+
+All 9 CTest suites passed on the Windows machine named below, in Release from a clean application build and in Debug. The Swift wrapper and its test were written on Windows, so they were not compiled or run there.
+
 ## 2027-01-02 · One solver for a whole sketch drag
 
 A drag now prepares PlaneGCS once and then only moves the target ([#25](https://github.com/povlabs/AtlasCAD/issues/25)). "Before" solves the sketch from scratch for every frame, as the app did. "After" uses one drag session.

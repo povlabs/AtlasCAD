@@ -193,7 +193,7 @@ struct SketchSession {
                 touch = .moving(point, before: before, drag: drag)
             }
             // A position the constraints refuse simply does not follow the finger.
-            // Freedom cannot change while only positions do.
+            // Freedom and free parts cannot change while only positions do.
             if let next = try? drag?.move(to: p) { solved.sketch = next }
         case .drawing(let start):
             let end = sketch.snap(p, reach: reach, grid: grid)

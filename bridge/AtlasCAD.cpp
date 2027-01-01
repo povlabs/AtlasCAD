@@ -27,6 +27,9 @@
 #include <system_error>
 #include <vector>
 
+static_assert(ATLAS_FREE_START == atlas::FreeStart && ATLAS_FREE_END == atlas::FreeEnd
+              && ATLAS_FREE_CENTER == atlas::FreeCenter && ATLAS_FREE_RADIUS == atlas::FreeRadius);
+
 struct atlas_model {
     TopoDS_Shape shape;  // authoritative; everything below is derived from it
     atlas_model_info info{};
@@ -281,6 +284,50 @@ atlas_status copyOut(const std::vector<T>& from, T* to, std::uint64_t capacity) 
     return ATLAS_OK;
 }
 
+// Solves for the C callers. out_free may be null. Runs inside guarded, which
+// takes its error code from stage.
+void solveInto(const atlas_sketch_entity* entities, std::uint64_t entity_count,
+               const atlas_sketch_constraint* constraints, std::uint64_t constraint_count,
+               const atlas_sketch_drag* drag, atlas_sketch_entity* out_entities, std::uint32_t* out_free,
+               std::uint32_t* out_constraint_ids, atlas_sketch_result* out_result, atlas_status& stage) {
+    stage = ATLAS_ERROR_INVALID_ARGUMENT;
+    if (out_result == nullptr || (entity_count > 0 && out_entities == nullptr)
+        || (constraint_count > 0 && out_constraint_ids == nullptr)) {
+        throw std::invalid_argument("unusable sketch arguments");
+    }
+    const std::vector<atlas::Entity> input = toEntities(entities, entity_count);
+    // A copy, because the output may overlap the input in any way.
+    std::vector<atlas_sketch_entity> staged(entities, entities + entity_count);
+    const std::vector<atlas::SketchConstraint> rules = toConstraints(constraints, constraint_count);
+    std::optional<atlas::Drag> pull;
+    if (drag != nullptr) {
+        pull = atlas::Drag{{drag->entity, static_cast<atlas::PointRole>(drag->point)}, drag->x, drag->y};
+    }
+
+    const std::lock_guard<std::mutex> lock(solverMutex);
+    const auto finish = [&](const std::vector<std::uint32_t>& ids, int freedom) {
+        const std::size_t count = std::min<std::size_t>(ids.size(), rules.size());
+        std::copy_n(ids.begin(), count, out_constraint_ids);
+        *out_result = {freedom, static_cast<std::uint32_t>(count)};
+    };
+    try {
+        const atlas::SketchSolution solution = atlas::solveSketch(input, rules, pull);
+        takeGeometry(solution.entities, staged);
+        std::copy(staged.begin(), staged.end(), out_entities);
+        if (out_free != nullptr) std::copy(solution.free.begin(), solution.free.end(), out_free);
+        finish(solution.redundant, solution.degreesOfFreedom);
+    } catch (const std::invalid_argument&) {
+        throw;
+    } catch (const atlas::SketchConflict& conflict) {
+        finish(conflict.constraints, 0);
+        stage = ATLAS_ERROR_CONFLICT;
+        throw;
+    } catch (...) {
+        stage = ATLAS_ERROR_UNSOLVED;
+        throw;
+    }
+}
+
 }  // namespace
 
 extern "C" {
@@ -362,41 +409,28 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t en
                                 atlas_sketch_result* out_result, char* error_message,
                                 uint64_t error_capacity) {
     return guarded(error_message, error_capacity, [&](atlas_status& stage) {
-        stage = ATLAS_ERROR_INVALID_ARGUMENT;
-        if (out_result == nullptr || (entity_count > 0 && out_entities == nullptr)
-            || (constraint_count > 0 && out_constraint_ids == nullptr)) {
-            throw std::invalid_argument("unusable sketch arguments");
-        }
-        const std::vector<atlas::Entity> input = toEntities(entities, entity_count);
-        // A copy, because the output may overlap the input in any way.
-        std::vector<atlas_sketch_entity> staged(entities, entities + entity_count);
-        const std::vector<atlas::SketchConstraint> rules = toConstraints(constraints, constraint_count);
-        std::optional<atlas::Drag> pull;
-        if (drag != nullptr) {
-            pull = atlas::Drag{{drag->entity, static_cast<atlas::PointRole>(drag->point)}, drag->x, drag->y};
-        }
+        solveInto(entities, entity_count, constraints, constraint_count, drag, out_entities, nullptr,
+                  out_constraint_ids, out_result, stage);
+    });
+}
 
-        const std::lock_guard<std::mutex> lock(solverMutex);
-        const auto finish = [&](const std::vector<std::uint32_t>& ids, int freedom) {
-            const std::size_t count = std::min<std::size_t>(ids.size(), rules.size());
-            std::copy_n(ids.begin(), count, out_constraint_ids);
-            *out_result = {freedom, static_cast<std::uint32_t>(count)};
-        };
-        try {
-            const atlas::SketchSolution solution = atlas::solveSketch(input, rules, pull);
-            takeGeometry(solution.entities, staged);
-            std::copy(staged.begin(), staged.end(), out_entities);
-            finish(solution.redundant, solution.degreesOfFreedom);
-        } catch (const std::invalid_argument&) {
-            throw;
-        } catch (const atlas::SketchConflict& conflict) {
-            finish(conflict.constraints, 0);
-            stage = ATLAS_ERROR_CONFLICT;
-            throw;
-        } catch (...) {
-            stage = ATLAS_ERROR_UNSOLVED;
-            throw;
+atlas_status atlas_sketch_analyze(const atlas_sketch_entity* entities, uint64_t entity_count,
+                                  const atlas_sketch_constraint* constraints,
+                                  uint64_t constraint_count, atlas_sketch_entity* out_entities,
+                                  uint32_t* out_free, uint64_t free_capacity,
+                                  uint32_t* out_constraint_ids, atlas_sketch_result* out_result,
+                                  char* error_message, uint64_t error_capacity) {
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (entity_count > 0 && out_free == nullptr) {
+            throw std::invalid_argument("out_free is null");
         }
+        if (free_capacity < entity_count) {
+            stage = ATLAS_ERROR_BUFFER_TOO_SMALL;
+            throw std::invalid_argument("out_free is too small");
+        }
+        solveInto(entities, entity_count, constraints, constraint_count, nullptr, out_entities, out_free,
+                  out_constraint_ids, out_result, stage);
     });
 }
 
