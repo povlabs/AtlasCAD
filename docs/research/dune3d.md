@@ -7,7 +7,7 @@ Research for [issue #6](https://github.com/povlabs/AtlasCAD/issues/6), read on 2
 - **Learn from its document, not its code.** Sketches, extrusions and fillets are all steps in one ordered list, and each step says what it needs. Dune 3D is GPL-3.0, so nothing is copied.
 - **Its fillets can move to the wrong edge.** A fillet stores edge numbers, which change when earlier geometry changes. Users have reported this. Release 0.3 must not repeat it.
 - **It avoids sketches on faces.** A sketch lies on a plane tied to points and lines, which survive edits better than face numbers. AtlasCAD should keep its named faces.
-- **PlaneGCS has a speed problem too, with a different cause.** In our timing, a drag on 100 connected lines took 47 ms on a desktop. Most of that was a rank check repeated at every step. A 60 Hz screen allows 16.7 ms.
+- **PlaneGCS has a speed problem too, with a different cause.** In our timing, a drag step on 100 connected lines took about 60 ms on a desktop. Most of that was a rank check, timed separately, which is repeated at every step. A 60 Hz screen allows 16.7 ms.
 - **Best ideas for touch:** draw lines and arcs in one stroke chain, offer only the constraints that fit the selection, and start a sketch without entering a separate mode.
 
 **How claims are marked.** A linked claim was read in the source. *(inferred)* means concluded from reading, without running it. *(timed)* means run on AtlasCAD's own solver, as described under [Solver speed](#solver-speed). Dune 3D was never built or run.
@@ -114,8 +114,8 @@ SolveSpace already removes [two easy kinds](https://github.com/solvespace/solves
 | Topic | What the source shows | Risk |
 | --- | --- | --- |
 | Matrix type | The solve steps use dense matrices. SolveSpace's are [sparse](https://github.com/dune3d/dune3d/blob/a4b2503be9679fb843f19f2c08394268dde623c8/3rd_party/solvespace/src/system.cpp#L233-L263). | Work grows with about the cube of the size *(inferred)* |
-| Rank check | `initSolution` calls `diagnose` whenever a system is new. Below 1,000 unknowns this uses a dense method, and above that a sparse one. It also runs a second decomposition for results AtlasCAD never reads. | **High.** Main cost of a drag in our timing |
-| Drag | `solveGroup` builds a new system at every step, so the rank check runs again each time. "Skips the diagnosis" in [sketch.hpp](../../src/sketch.hpp) covers only AtlasCAD's own `diagnose`. | **High** |
+| Rank check | `initSolution` calls `diagnose` whenever a system is new. Below 1,000 unknowns this uses a dense method, and above that a sparse one. It also runs a second decomposition for results AtlasCAD never reads. | **High.** The largest part of a drag step below 1,000 unknowns *(timed)* |
+| Drag | `solveGroup` builds a new system at every step, so the rank check runs again each time. The rest of the setup is small *(timed)*. "Skips the diagnosis" in [sketch.hpp](../../src/sketch.hpp) covers only AtlasCAD's own `diagnose`. | **High** |
 | Fallbacks | A difficult drag step can build up to 13 systems before it reports failure, and 2 more to look for conflicts | High for difficult sketches *(inferred)* |
 | Repeated solves | For each suspect constraint, `isImplied` can solve up to 9 times, and `diagnose` starts again after each one it removes | High with many redundant constraints *(inferred)* |
 | Separate groups | `connectedGroups` splits the sketch first. During a drag, untouched groups that already fit are not solved. | Low. This already works well. |
@@ -127,25 +127,30 @@ An earlier research run reported slow drags, but its test code was gone. The tim
 
 The sketch is one staircase of connected lines. Each line is horizontal or vertical, and two in three have a length. The last end point is dragged. Figures are averages of 4 to 8 drag steps and 2 to 5 full solves.
 
-| Lines | Unknowns | Full solve | Drag step | Setup and rank check | Solve |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 20 | 80 | 1.0 ms | 1.3 ms | 0.9 ms | 0.3 ms |
-| 50 | 200 | 6.4 ms | 8.7 ms | 6.6 ms | 2.0 ms |
-| 100 | 400 | 38.7 ms | 47.2 ms | 41.0 ms | 5.0 ms |
-| 200 | 800 | 304.7 ms | 343.4 ms | 294.3 ms | 66.8 ms |
-| 240 | 960 | 478.5 ms | 528.2 ms | 511.6 ms | 51.2 ms |
-| 260 | 1,040 | 29.1 ms | 168.6 ms | 28.0 ms | 133.3 ms |
-| 300 | 1,200 | 40.4 ms | 131.5 ms | 39.0 ms | 94.3 ms |
+| Lines | Unknowns | Full solve | Drag step | Rank check alone | Rest of setup | Solve |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 80 | 1.4 ms | 1.8 ms | 0.8 ms | 0.2 ms | 0.5 ms |
+| 50 | 200 | 9.1 ms | 11.1 ms | 7.7 ms | 0.6 ms | 2.7 ms |
+| 100 | 400 | 50.6 ms | 59.6 ms | 50.5 ms | 1.2 ms | 6.2 ms |
+| 200 | 800 | 437.0 ms | 490.7 ms | 369.3 ms | 2.2 ms | 81.5 ms |
+| 240 | 960 | 603.1 ms | 803.7 ms | 717.5 ms | 3.1 ms | 61.1 ms |
+| 260 | 1,040 | 30.9 ms | 187.8 ms | 28.1 ms | 3.0 ms | 174.9 ms |
+| 300 | 1,200 | 39.7 ms | 165.6 ms | 39.5 ms | 4.5 ms | 132.5 ms |
 
-The last two columns come from a separate run of the same step, so they do not add up exactly.
+- **Rank check alone** is one call to `diagnose`, which builds its matrix and decomposes it.
+- **Rest of setup** is `initSolution` with the diagnosis already done: saving values, finding groups, removing equalities and building subsystems.
+- The last three columns are separate calls on the same step, so they do not add up exactly to the drag step.
+- **The times vary with the load on the PC.** Over three runs, a drag step on 100 lines took 47 to 80 ms, and one on 200 lines took 343 to 1,152 ms. The rank check was timed alone in two of them, and was far larger than the rest of setup in both.
+
+What the timing shows:
 
 - **The limit is between 50 and 100 connected lines** for this shape *(timed)*. Many small separate groups should not suffer *(inferred)*.
-- **The rank check is the main cost** below 1,000 unknowns. Above that the sparse method takes over and the check is much faster *(timed)*.
+- **The rank check is the main cost** from 50 to 240 lines, at about 65 to 90% of a drag step *(timed)*. Above 1,000 unknowns, where the source switches to the sparse method, it is much faster and the solve costs more *(timed)*.
 - **The sparse method is not a free fix.** A comment in `diagnose` says it can misjudge some shapes, such as aligned slots, which release 0.2 adds.
 
 This is one artificial shape on one desktop. For the iPad and for real sketches, it is only a risk assessment.
 
-**What would settle it.** Time a full solve and a drag on the owner's iPad for chains, a grid and many small groups, with arcs and slots once they exist. Record the median, the 95th percentile and the rank check separately. Then try one system kept for the whole drag, so that the rank check runs once.
+**What would settle it.** Time a full solve and a drag on the owner's iPad for chains, a grid and many small groups, with arcs and slots once they exist. Record the median, the 95th percentile and the time of the rank check. Then try one system kept for the whole drag, so that the rank check runs once.
 
 ## Ideas to adopt
 
