@@ -94,6 +94,61 @@ final class SketchTests: XCTestCase {
         XCTAssertTrue(s.sketch.entities.isEmpty && s.sketch.constraints.isEmpty)
     }
 
+    /// A 40 mm wide rectangle on the origin with a free height, and its far corner.
+    private func openRectangle() throws -> (SketchSession, PointRef) {
+        var s = try session(.rectangle)
+        try drag(&s, SIMD2(0, 0), SIMD2(40, 30))
+        try s.accept([(s.offers[0], 40)])
+        s.tool = .select
+        let corner = PointRef(entity: s.sketch.entities[1].id, role: .end)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(s.sketch.position(corner)), SIMD2(40, 30)), 1e-6)
+        return (s, corner)
+    }
+
+    func testADragObjectMatchesSingleSolves() throws {
+        let (s, corner) = try openRectangle()
+        let drag = try SketchDrag(s.sketch, point: corner)
+        var single = s.sketch
+        for target: SIMD2<Double> in [SIMD2(41, 33), SIMD2(44, 25), SIMD2(38, 12), SIMD2(40, 50)] {
+            single = try SketchSolver.solve(single, drag: (corner, target)).sketch
+            let moved = try drag.move(to: target)
+            XCTAssertEqual(moved.constraints, single.constraints)
+            XCTAssertEqual(moved.entities.map(\.id), single.entities.map(\.id))
+            for id in single.entities.map(\.id) {
+                let a = try line(moved, id), b = try line(single, id)
+                XCTAssertLessThan(simd_distance(a.0, b.0), 1e-6)
+                XCTAssertLessThan(simd_distance(a.1, b.1), 1e-6)
+            }
+            XCTAssertEqual(try XCTUnwrap(moved.position(corner)).y, target.y, accuracy: 1e-3)
+        }
+        let held = drag.sketch
+        XCTAssertThrowsError(try drag.move(to: SIMD2(.nan, 1)))
+        XCTAssertEqual(drag.sketch, held)
+        XCTAssertThrowsError(try SketchDrag(s.sketch, point: .origin))
+    }
+
+    func testACancelledDragLeavesNoTrace() throws {
+        var (s, corner) = try openRectangle()
+        let before = s.sketch, undos = s.undoStack
+        s.begin(SIMD2(40, 30), reach: 2, grid: 1)
+        s.move(SIMD2(40, 36), reach: 2, grid: 1)
+        s.move(SIMD2(40, 45), reach: 2, grid: 1)
+        XCTAssertEqual(try XCTUnwrap(s.sketch.position(corner)).y, 45, accuracy: 1e-3)
+        s.cancelTouch()
+        XCTAssertEqual(s.sketch, before)
+        XCTAssertEqual(s.undoStack, undos)
+    }
+
+    func testADragFollowsAnUndoMadeMeanwhile() throws {
+        var (s, _) = try openRectangle()
+        s.begin(SIMD2(40, 30), reach: 2, grid: 1)
+        s.move(SIMD2(40, 36), reach: 2, grid: 1)
+        s.undo()  // takes back the width
+        let earlier = s.sketch.constraints
+        s.move(SIMD2(50, 40), reach: 2, grid: 1)
+        XCTAssertEqual(s.sketch.constraints, earlier)
+    }
+
     func testNumbersAsPeopleTypeThem() {
         XCTAssertEqual(Measure.parse("12,5"), 12.5)
         XCTAssertEqual(Measure.parse(" 12.5 "), 12.5)

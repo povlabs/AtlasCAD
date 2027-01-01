@@ -2,6 +2,9 @@
 
 #include "sketch.hpp"
 
+#include "drag-sketches.hpp"
+
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -280,6 +283,141 @@ void testDragTime() {
     }
 }
 
+double difference(const std::vector<Entity>& a, const std::vector<Entity>& b) {
+    double most = a.size() == b.size() ? 0 : HUGE_VAL;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
+        if (a[i].id != b[i].id || a[i].kind != b[i].kind) return HUGE_VAL;
+        for (int k = 0; k < 4; ++k) most = std::max(most, std::fabs(a[i].v[k] - b[i].v[k]));
+    }
+    return most;
+}
+
+// On the origin, 40 wide, free height.
+DragSketch fixedWidth() {
+    Rectangle r;
+    r.constraints.push_back({9, ConstraintKind::Coincident, start(1), kOrigin, 0});
+    r.constraints.push_back({10, ConstraintKind::Distance, whole(1), whole(1), 40});
+    return {solveSketch(r.entities, r.constraints).entities, r.constraints, end(2), 40, 27};
+}
+
+// One session and a full solve for each frame go the same way.
+void testSessionMatchesSolve() {
+    const DragSketch touching{{line(1, 0, 0, 30, 0), circle(2, 10, 6, 6)},
+                              {{1, ConstraintKind::Coincident, start(1), kOrigin, 0},
+                               {2, ConstraintKind::Tangent, whole(1), whole(2), 0}},
+                              center(2), 10, 6};
+#ifdef NDEBUG
+    const int rectangles = 20, lines = 60;
+#else
+    const int rectangles = 4, lines = 12;
+#endif
+    int number = 0;
+    for (DragSketch s : {fixedWidth(), touching, joinedRectangles(rectangles), staircase(lines)}) {
+        ++number;
+        const Entity loose = circle(900, -50, -60, 7);
+        s.entities.insert(s.entities.begin(), loose);
+        std::vector<Entity> solved = s.entities;
+        SketchDrag drag(s.entities, s.constraints, s.point);
+        CHECK(difference(drag.entities(), s.entities) == 0);
+        for (int frame = 1; frame <= 25; ++frame) {
+            const double x = s.x + 8 * std::sin(0.4 * frame), y = s.y + 5 * std::sin(0.7 * frame);
+            solved = solveSketch(solved, s.constraints, Drag{s.point, x, y}).entities;
+            const double off = difference(drag.moveTo(x, y), solved);
+            if (off > 1e-6) std::fprintf(stderr, "sketch %d, frame %d: %g mm apart\n", number, frame, off);
+            CHECK(off <= 1e-6);
+            CHECK(difference({drag.entities().front()}, {loose}) == 0);
+        }
+        CHECK(difference(drag.entities(), s.entities) > 0.1);
+    }
+
+    // A rough sketch is solved on its first frame, also where it is not pulled.
+    Rectangle r;
+    r.entities.push_back(line(5, 100, 0, 110, 3));
+    r.constraints.push_back({9, ConstraintKind::Horizontal, whole(5), whole(5), 0});
+    SketchDrag rough(r.entities, r.constraints, end(2));
+    CHECK(difference(rough.entities(), r.entities) == 0);
+    const SketchSolution once = solveSketch(r.entities, r.constraints, Drag{end(2), 45, 30});
+    CHECK(difference(rough.moveTo(45, 30), once.entities) <= 1e-6);
+}
+
+void testSessionRefusals() {
+    const DragSketch s = fixedWidth();
+    const auto today = [&](const std::vector<Entity>& from, double x, double y) {
+        return solveSketch(from, s.constraints, Drag{s.point, x, y}).entities;
+    };
+    // A target that would squash the rectangle leaves it where it was.
+    SketchDrag drag(s.entities, s.constraints, s.point);
+    const std::vector<Entity> good = drag.moveTo(40, 21);
+    CHECK(near(good[1].v[3], 21, 1e-3));
+    CHECK(difference(today(good, 40, 0), good) == 0);
+    CHECK(difference(drag.moveTo(40, 0), good) == 0);
+    const std::vector<Entity> next = drag.moveTo(43, 33);
+    CHECK(near(next[1].v[3], 33, 1e-3));
+    CHECK(difference(next, today(good, 43, 33)) <= 1e-6);
+
+    // A frame that fails is as if it had never been sent.
+    SketchDrag spared(s.entities, s.constraints, s.point);
+    SketchDrag failing(s.entities, s.constraints, s.point);
+    const std::vector<Entity> original = s.entities;
+    for (const double height : {21.0, 35.0, 18.0}) {
+        spared.moveTo(41, height);
+        const std::vector<Entity> held = failing.entities();
+        for (const double bad : {static_cast<double>(NAN), static_cast<double>(INFINITY), 2e6}) {
+            CHECK(throws<std::invalid_argument>([&] { failing.moveTo(bad, 20); }));
+            CHECK(throws<std::invalid_argument>([&] { failing.moveTo(40, bad); }));
+            CHECK(difference(failing.entities(), held) == 0);
+        }
+        CHECK(difference(failing.moveTo(41, height), spared.entities()) == 0);
+    }
+    CHECK(difference(s.entities, original) == 0);
+
+    using Invalid = std::invalid_argument;
+    CHECK(throws<Invalid>([&] { SketchDrag(s.entities, s.constraints, kOrigin); }));
+    CHECK(throws<Invalid>([&] { SketchDrag(s.entities, s.constraints, end(99)); }));
+    CHECK(throws<Invalid>([&] { SketchDrag(s.entities, s.constraints, center(1)); }));
+    CHECK(throws<Invalid>([&] { SketchDrag(s.entities, s.constraints, whole(1)); }));
+    std::vector<SketchConstraint> clash = s.constraints;
+    clash.push_back({11, ConstraintKind::Distance, whole(3), whole(3), 41});
+    CHECK(throws<SketchConflict>([&] { SketchDrag(s.entities, clash, s.point); }));
+}
+
+#ifdef NDEBUG
+// The kept solver is what makes a drag quick, so this also shows it is kept.
+void testSessionTime() {
+    struct Case {
+        const char* name;
+        DragSketch sketch;
+        int frames;
+        double share;
+    };
+    for (const Case& c : {Case{"20 rectangles", joinedRectangles(20), 21, 1.0 / 5},
+                          Case{"200-line chain", staircase(200), 9, 1.0 / 2}}) {
+        const DragSketch& s = c.sketch;
+        std::vector<Entity> solved = s.entities;
+        SketchDrag drag(s.entities, s.constraints, s.point);
+        std::vector<double> before, after;
+        const auto timed = [](std::vector<double>& times, const std::function<void()>& work) {
+            const auto began = std::chrono::steady_clock::now();
+            work();
+            times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+        };
+        for (int frame = 1; frame <= c.frames; ++frame) {
+            const double x = s.x + 3 * std::sin(0.3 * frame), y = s.y + 2 * std::sin(0.5 * frame);
+            timed(before, [&] { solved = solveSketch(solved, s.constraints, Drag{s.point, x, y}).entities; });
+            timed(after, [&] { drag.moveTo(x, y); });
+            CHECK(difference(drag.entities(), solved) <= 1e-6);
+        }
+        const auto median = [](std::vector<double>& times) {
+            std::nth_element(times.begin(), times.begin() + times.size() / 2, times.end());
+            return times[times.size() / 2];
+        };
+        const double slow = median(before), quick = median(after);
+        std::printf("session %s: %.2f ms before, %.2f ms after\n", c.name, slow, quick);
+        CHECK(quick <= c.share * slow);
+    }
+}
+#endif
+
 void testInvalidInput() {
     using Invalid = std::invalid_argument;
     const Rectangle r;
@@ -316,6 +454,11 @@ int main() {
         testDrag();
         testSingularStarts();
         testDragTime();
+        testSessionMatchesSolve();
+        testSessionRefusals();
+#ifdef NDEBUG
+        testSessionTime();
+#endif
         testInvalidInput();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL unexpected: %s\n", error.what());

@@ -9,6 +9,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
 #endif
 
 /* "stage-", c cedilla, dotless i, a CJK character and an emoji. */
@@ -500,6 +502,206 @@ static void test_drawn_part(void)
     CHECK(atlas_base_plane(ATLAS_PLANE_FACE, &frame) == ATLAS_ERROR_INVALID_ARGUMENT);
 }
 
+/* A 40 x 30 rectangle with a corner on the origin and free sizes, so a target
+ * for the far corner has one answer. The circle is loose. */
+#define DRAG_ENTITIES 5
+#define DRAG_RULES 9
+
+static const atlas_sketch_entity drag_sketch[DRAG_ENTITIES] = {
+    {11, ATLAS_ENTITY_LINE, 0, 0, {0, 0, 40, 0}},   {7, ATLAS_ENTITY_LINE, 0, 0, {40, 0, 40, 30}},
+    {23, ATLAS_ENTITY_LINE, 0, 0, {40, 30, 0, 30}}, {4, ATLAS_ENTITY_LINE, 0, 0, {0, 30, 0, 0}},
+    {15, ATLAS_ENTITY_CIRCLE, 1, 0, {90, 80, 6, 0}}};
+static const atlas_sketch_constraint drag_rules[DRAG_RULES] = {
+    {1, ATLAS_CONSTRAINT_COINCIDENT, 11, ATLAS_POINT_END, 7, ATLAS_POINT_START, 0},
+    {2, ATLAS_CONSTRAINT_COINCIDENT, 7, ATLAS_POINT_END, 23, ATLAS_POINT_START, 0},
+    {3, ATLAS_CONSTRAINT_COINCIDENT, 23, ATLAS_POINT_END, 4, ATLAS_POINT_START, 0},
+    {4, ATLAS_CONSTRAINT_COINCIDENT, 4, ATLAS_POINT_END, 11, ATLAS_POINT_START, 0},
+    {5, ATLAS_CONSTRAINT_HORIZONTAL, 11, 0, 11, 0, 0},
+    {6, ATLAS_CONSTRAINT_VERTICAL, 7, 0, 7, 0, 0},
+    {7, ATLAS_CONSTRAINT_HORIZONTAL, 23, 0, 23, 0, 0},
+    {8, ATLAS_CONSTRAINT_VERTICAL, 4, 0, 4, 0, 0},
+    {9, ATLAS_CONSTRAINT_COINCIDENT, 11, ATLAS_POINT_START, 0, 0, 0}};
+
+static atlas_sketch_drag_session *begin_drag(void)
+{
+    atlas_sketch_drag_session *session = NULL;
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, drag_rules, DRAG_RULES, 7, ATLAS_POINT_END,
+                                  &session, NULL, 0) == ATLAS_OK);
+    CHECK(session != NULL);
+    return session;
+}
+
+/* Whether out is drag_sketch with its far corner at x, y. */
+static int is_dragged_to(const atlas_sketch_entity *out, double x, double y)
+{
+    const double expected[DRAG_ENTITIES][4] = {
+        {0, 0, x, 0}, {x, 0, x, y}, {x, y, 0, y}, {0, y, 0, 0}, {90, 80, 6, 0}};
+    int i, k;
+    for (i = 0; i < DRAG_ENTITIES; ++i) {
+        if (out[i].id != drag_sketch[i].id || out[i].kind != drag_sketch[i].kind
+            || out[i].construction != drag_sketch[i].construction) {
+            return 0;
+        }
+        for (k = 0; k < 4; ++k) {
+            if (!(fabs(out[i].v[k] - expected[i][k]) < 1e-3)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static void test_drag_session(void)
+{
+    atlas_sketch_entity sketch[DRAG_ENTITIES], out[DRAG_ENTITIES + 1], before[DRAG_ENTITIES + 1];
+    atlas_sketch_constraint rules[DRAG_RULES + 2];
+    atlas_sketch_drag_session *session = NULL, *kept;
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "stale";
+
+    /* The caller's arrays are not needed after begin. */
+    memcpy(sketch, drag_sketch, sizeof sketch);
+    memcpy(rules, drag_rules, sizeof drag_rules);
+    CHECK(atlas_sketch_drag_begin(sketch, DRAG_ENTITIES, rules, DRAG_RULES, 7, ATLAS_POINT_END, &session,
+                                  message, sizeof message) == ATLAS_OK);
+    CHECK(session != NULL && message[0] == '\0');
+    memset(sketch, 0xFF, sizeof sketch);
+    memset(rules, 0xFF, sizeof rules);
+    memset(out, 0x55, sizeof out);
+    memcpy(before, out, sizeof out);
+    CHECK(atlas_sketch_drag_move(session, 50, 20, out, DRAG_ENTITIES + 1, message, sizeof message) == ATLAS_OK);
+    CHECK(is_dragged_to(out, 50, 20) && message[0] == '\0');
+    CHECK(memcmp(out + DRAG_ENTITIES, before + DRAG_ENTITIES, sizeof out[0]) == 0);
+    CHECK(atlas_sketch_drag_move(session, 35, 45, out, DRAG_ENTITIES, NULL, 0) == ATLAS_OK);
+    CHECK(is_dragged_to(out, 35, 45));
+
+    /* Refused moves write nothing and do not move the sketch. */
+    memcpy(before, out, sizeof out);
+    CHECK(atlas_sketch_drag_move(NULL, 1, 1, out, DRAG_ENTITIES, message, sizeof message)
+          == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(message[0] != '\0');
+    CHECK(atlas_sketch_drag_move(session, 1, 1, NULL, DRAG_ENTITIES, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_move(session, NAN, 1, out, DRAG_ENTITIES, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_move(session, 1, INFINITY, out, DRAG_ENTITIES, NULL, 0)
+          == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_move(session, 70, 60, out, DRAG_ENTITIES - 1, message, sizeof message)
+          == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(atlas_sketch_drag_move(session, 70, 60, out, 0, NULL, 0) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(memcmp(out, before, sizeof out) == 0);
+    /* A target that would squash the rectangle returns the last good geometry,
+     * which shows that the refused moves above left no trace. */
+    CHECK(atlas_sketch_drag_move(session, 35, 0, out, DRAG_ENTITIES, NULL, 0) == ATLAS_OK);
+    CHECK(memcmp(out, before, sizeof out) == 0);
+
+    /* A refused begin leaves the pointer alone. */
+    kept = session;
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, drag_rules, DRAG_RULES, 7, ATLAS_POINT_END,
+                                  NULL, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_begin(NULL, DRAG_ENTITIES, drag_rules, DRAG_RULES, 7, ATLAS_POINT_END,
+                                  &session, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, NULL, DRAG_RULES, 7, ATLAS_POINT_END,
+                                  &session, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, drag_rules, DRAG_RULES, 99, ATLAS_POINT_END,
+                                  &session, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, drag_rules, DRAG_RULES, 0, ATLAS_POINT_NONE,
+                                  &session, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, drag_rules, DRAG_RULES, 7, ATLAS_POINT_CENTER,
+                                  &session, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    memcpy(rules, drag_rules, sizeof drag_rules);
+    rules[DRAG_RULES] = (atlas_sketch_constraint){20, ATLAS_CONSTRAINT_DISTANCE, 11, 0, 11, 0, 40};
+    rules[DRAG_RULES + 1] = (atlas_sketch_constraint){21, ATLAS_CONSTRAINT_DISTANCE, 23, 0, 23, 0, 41};
+    CHECK(atlas_sketch_drag_begin(drag_sketch, DRAG_ENTITIES, rules, DRAG_RULES + 2, 7, ATLAS_POINT_END,
+                                  &session, message, sizeof message) == ATLAS_ERROR_CONFLICT);
+    CHECK(session == kept && message[0] != '\0');
+
+    atlas_sketch_drag_destroy(session);
+    atlas_sketch_drag_destroy(NULL);
+}
+
+#define DRAG_THREADS 5
+
+typedef struct drag_job {
+    atlas_sketch_drag_session *session;
+    double x, y; /* first target */
+    int wrong;   /* only its own thread writes this */
+} drag_job;
+
+static void drag_many(drag_job *job)
+{
+    atlas_sketch_entity out[DRAG_ENTITIES];
+    int i;
+    for (i = 0; i < 200; ++i) {
+        const double x = job->x + i % 7, y = job->y + i % 5;
+        if (atlas_sketch_drag_move(job->session, x, y, out, DRAG_ENTITIES, NULL, 0) != ATLAS_OK
+            || !is_dragged_to(out, x, y)) {
+            ++job->wrong;
+        }
+    }
+}
+
+#ifdef _WIN32
+typedef HANDLE thread_handle;
+static DWORD WINAPI drag_thread(LPVOID job)
+{
+    drag_many(job);
+    return 0;
+}
+static int start_thread(thread_handle *thread, drag_job *job)
+{
+    *thread = CreateThread(NULL, 0, drag_thread, job, 0, NULL);
+    return *thread != NULL;
+}
+static void join_thread(thread_handle thread)
+{
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+}
+#else
+typedef pthread_t thread_handle;
+static void *drag_thread(void *job)
+{
+    drag_many(job);
+    return NULL;
+}
+static int start_thread(thread_handle *thread, drag_job *job)
+{
+    return pthread_create(thread, NULL, drag_thread, job) == 0;
+}
+static void join_thread(thread_handle thread)
+{
+    pthread_join(thread, NULL);
+}
+#endif
+
+/* The first two threads share one session; the others have their own. */
+static void test_concurrent_drags(void)
+{
+    drag_job jobs[DRAG_THREADS];
+    thread_handle threads[DRAG_THREADS];
+    int started[DRAG_THREADS];
+    int i;
+    for (i = 0; i < DRAG_THREADS; ++i) {
+        jobs[i].session = i == 1 ? jobs[0].session : begin_drag();
+        jobs[i].x = 20 + 15 * i;
+        jobs[i].y = 90 - 15 * i;
+        jobs[i].wrong = 0;
+    }
+    for (i = 0; i < DRAG_THREADS; ++i) {
+        started[i] = start_thread(&threads[i], &jobs[i]);
+        CHECK(started[i]);
+    }
+    for (i = 0; i < DRAG_THREADS; ++i) {
+        if (started[i]) {
+            join_thread(threads[i]);
+        }
+        CHECK(jobs[i].wrong == 0);
+    }
+    for (i = 0; i < DRAG_THREADS; ++i) {
+        if (i != 1) {
+            atlas_sketch_drag_destroy(jobs[i].session);
+        }
+    }
+}
+
 int main(void)
 {
     char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "stale";
@@ -559,6 +761,8 @@ int main(void)
     atlas_model_destroy(reopened);
     remove_utf8(STAGED);
     test_drawn_part();
+    test_drag_session();
+    test_concurrent_drags();
 
     free_mesh(&first);
     free(text);

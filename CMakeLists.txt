@@ -71,6 +71,9 @@ target_link_libraries(atlas_bridge PRIVATE atlas_core)
 add_executable(atlas_proof src/main.cpp)
 target_link_libraries(atlas_proof PRIVATE atlas_core)
 
+add_executable(atlas_drag_benchmark tools/drag-benchmark.cpp)
+target_link_libraries(atlas_drag_benchmark PRIVATE atlas_core)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(atlas_smoke tests/smoke.cpp)
@@ -87,7 +90,8 @@ if(BUILD_TESTING)
   endforeach()
   # A real C consumer that sees nothing but the public header.
   add_executable(atlas_bridge_test tests/bridge.c)
-  target_link_libraries(atlas_bridge_test PRIVATE atlas_bridge)
+  find_package(Threads REQUIRED)
+  target_link_libraries(atlas_bridge_test PRIVATE atlas_bridge Threads::Threads)
   set_target_properties(atlas_bridge_test PROPERTIES
     C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   # Relative paths inside the test keep it independent of argv encoding.
@@ -101,12 +105,16 @@ if(BUILD_TESTING)
   add_test(NAME pipeline COMMAND "${CMAKE_COMMAND}"
     "-DPROGRAM=$<TARGET_FILE:atlas_proof>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline.cmake")
+  # One frame of the long chain takes many seconds in Debug.
+  add_test(NAME drag_benchmark COMMAND "${CMAKE_COMMAND}"
+    "-DPROGRAM=$<TARGET_FILE:atlas_drag_benchmark>" "-DFRAMES=$<IF:$<CONFIG:Debug>,1,3>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/drag-benchmark.cmake")
   add_test(NAME bridge COMMAND atlas_bridge_test
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bridge-test")
   set_tests_properties(occt_smoke fixture sketch part mesh step bridge PROPERTIES TIMEOUT 60)
-  set_tests_properties(pipeline PROPERTIES TIMEOUT 300)
+  set_tests_properties(pipeline drag_benchmark PROPERTIES TIMEOUT 300)
   if(WIN32)
-    set_property(TEST occt_smoke fixture sketch part mesh step pipeline bridge PROPERTY
+    set_property(TEST occt_smoke fixture sketch part mesh step pipeline drag_benchmark bridge PROPERTY
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
   endif()
 endif()

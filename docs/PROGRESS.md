@@ -1,5 +1,20 @@
 # Progress
 
+## 2027-01-02 · One solver for a whole sketch drag
+
+A drag now prepares PlaneGCS once and then only moves the target ([#25](https://github.com/povlabs/AtlasCAD/issues/25)). "Before" solves the sketch from scratch for every frame, as the app did. "After" uses one drag session.
+
+| Sketch | Values | Constraints | Setup, once | Median frame before | Median frame after | Largest difference |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 rectangles, each joined to the one before at a corner | 320 | 179 | 22.9 ms | 22.6 ms | 0.49 ms | 0 mm |
+| Chain of 200 linked lines | 800 | 532 | 273.5 ms | 299.6 ms | 30.1 ms | 0 mm |
+
+Measured with `atlas_drag_benchmark`, 60 frames, one run with no other build or test started by the author: AMD Ryzen 7 5800HS, Windows 11 Pro 10.0.26300, MSVC 19.35.32217.1, Release (`/O2`). [Development setup](DEVELOPMENT_SETUP.md#drag-benchmark) says how to repeat it. The long chain is still slower than the 16.7 ms that 60 frames a second allow, see [known issues](KNOWN_ISSUES.md).
+
+All 9 CTest suites passed on that machine in Release, from a clean application build, and in Debug.
+
+**iPad drag times: not yet measured.** The Swift changes and their tests were written on Windows, so they were not compiled or run there.
+
 ## 2026-12-31 · Hosted Apple check moved to Xcode 26.6 and iOS 26
 
 The hosted check now builds with Xcode 26.6 and tests on an iOS 26 iPad simulator ([#10](https://github.com/povlabs/AtlasCAD/issues/10)). The app code and the minimum version did not change.

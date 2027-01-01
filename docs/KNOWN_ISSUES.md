@@ -4,6 +4,10 @@
 
 OCCT 8.0.2 [gp_Trsf::Invert](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/FoundationClasses/TKMath/gp/gp_Trsf.cxx#L406-L408) negates the offset of a point reflection. With a mirror centre of (1, 2, 3), the origin maps to (2, 4, 6). Applying `Inverted()` then gave (-4, -8, -12) in an independent MSVC probe. Applying the same reflection twice restores the origin. The [mesh test](../tests/mesh.cpp) keeps the off-origin case, checks the forward transform analytically and uses the reflection itself as its inverse. The extractor only applies forward transforms. Retest on kernel upgrades and guard future inverse mapping for picking and mirror features. No upstream source patch was made.
 
+## Long chains are still slow to drag · 2027-01-02
+
+A drag keeps its solver, but PlaneGCS still solves dense matrices for every frame. The chain of 200 linked lines takes about 30 ms a frame on the desktop, more than the 16.7 ms that 60 frames a second allow, and its first frame also waits about 270 ms for the setup. Times are in [progress](PROGRESS.md). A faster way to solve long chains needs its own ticket.
+
 ## Risk register
 
 See [progress](PROGRESS.md) for completed checks. R1 is resolved for the pinned Windows configuration. The Phase 1 checks for R2, R3, R9 and R10 passed for the reference fixture. General modelling, import isolation and device behaviour remain open.

@@ -38,6 +38,11 @@ struct atlas_model {
     bool fixture = false;  // the reference part, which has stricter checks
 };
 
+struct atlas_sketch_drag_session {
+    atlas::SketchDrag drag;
+    std::vector<atlas_sketch_entity> staged;  // the caller's IDs, kinds and marks
+};
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -45,6 +50,11 @@ namespace fs = std::filesystem;
 // OCCT's STEP translator shares process-wide state, so kernel work is serial.
 std::mutex kernelMutex;
 std::uint64_t lastRevision = 0;  // guarded by kernelMutex
+
+// The sketch solver shares no state with OCCT, but it does use process-wide
+// settings, so solving has a lock of its own and never waits for a rebuild. It
+// also guards every drag session.
+std::mutex solverMutex;
 
 // Always terminated. Other bytes are replaced, because system messages can use
 // a legacy code page and truncation could split a UTF-8 sequence.
@@ -211,6 +221,32 @@ std::vector<atlas::Entity> toEntities(const atlas_sketch_entity* entities, std::
     return out;
 }
 
+std::vector<atlas::SketchConstraint> toConstraints(const atlas_sketch_constraint* constraints,
+                                                   std::uint64_t count) {
+    if (count > 0 && constraints == nullptr) {
+        throw std::invalid_argument("constraints is null");
+    }
+    if (count > 100000) {
+        throw std::invalid_argument("too many constraints");
+    }
+    std::vector<atlas::SketchConstraint> out;
+    out.reserve(static_cast<std::size_t>(count));
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const atlas_sketch_constraint& c = constraints[i];
+        out.push_back({c.id, static_cast<atlas::ConstraintKind>(c.kind),
+                       {c.entity_a, static_cast<atlas::PointRole>(c.point_a)},
+                       {c.entity_b, static_cast<atlas::PointRole>(c.point_b)}, c.value});
+    }
+    return out;
+}
+
+// IDs, kinds and construction marks stay the caller's.
+void takeGeometry(const std::vector<atlas::Entity>& from, std::vector<atlas_sketch_entity>& to) noexcept {
+    for (std::size_t i = 0; i < from.size(); ++i) {
+        std::copy_n(from[i].v, 4, to[i].v);
+    }
+}
+
 std::vector<atlas::Feature> toFeatures(const atlas_feature* features, std::uint64_t feature_count,
                                        const atlas_sketch_entity* entities, std::uint64_t entity_count) {
     if (features == nullptr || feature_count == 0 || feature_count > 1000) {
@@ -325,26 +361,16 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t en
                                 atlas_sketch_entity* out_entities, uint32_t* out_constraint_ids,
                                 atlas_sketch_result* out_result, char* error_message,
                                 uint64_t error_capacity) {
-    // The solver shares no state with OCCT, but it does use process-wide
-    // settings, so solving has a lock of its own and never waits for a rebuild.
-    static std::mutex solverMutex;
     return guarded(error_message, error_capacity, [&](atlas_status& stage) {
         stage = ATLAS_ERROR_INVALID_ARGUMENT;
         if (out_result == nullptr || (entity_count > 0 && out_entities == nullptr)
-            || (constraint_count > 0 && (constraints == nullptr || out_constraint_ids == nullptr))
-            || constraint_count > 100000) {
+            || (constraint_count > 0 && out_constraint_ids == nullptr)) {
             throw std::invalid_argument("unusable sketch arguments");
         }
         const std::vector<atlas::Entity> input = toEntities(entities, entity_count);
         // A copy, because the output may overlap the input in any way.
         std::vector<atlas_sketch_entity> staged(entities, entities + entity_count);
-        std::vector<atlas::SketchConstraint> rules;
-        for (std::uint64_t i = 0; i < constraint_count; ++i) {
-            const atlas_sketch_constraint& c = constraints[i];
-            rules.push_back({c.id, static_cast<atlas::ConstraintKind>(c.kind),
-                             {c.entity_a, static_cast<atlas::PointRole>(c.point_a)},
-                             {c.entity_b, static_cast<atlas::PointRole>(c.point_b)}, c.value});
-        }
+        const std::vector<atlas::SketchConstraint> rules = toConstraints(constraints, constraint_count);
         std::optional<atlas::Drag> pull;
         if (drag != nullptr) {
             pull = atlas::Drag{{drag->entity, static_cast<atlas::PointRole>(drag->point)}, drag->x, drag->y};
@@ -358,9 +384,7 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t en
         };
         try {
             const atlas::SketchSolution solution = atlas::solveSketch(input, rules, pull);
-            for (std::size_t i = 0; i < solution.entities.size(); ++i) {
-                std::copy_n(solution.entities[i].v, 4, staged[i].v);
-            }
+            takeGeometry(solution.entities, staged);
             std::copy(staged.begin(), staged.end(), out_entities);
             finish(solution.redundant, solution.degreesOfFreedom);
         } catch (const std::invalid_argument&) {
@@ -374,6 +398,66 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity* entities, uint64_t en
             throw;
         }
     });
+}
+
+atlas_status atlas_sketch_drag_begin(const atlas_sketch_entity* entities, uint64_t entity_count,
+                                     const atlas_sketch_constraint* constraints,
+                                     uint64_t constraint_count, uint32_t entity, int32_t point,
+                                     atlas_sketch_drag_session** out_session, char* error_message,
+                                     uint64_t error_capacity) {
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (out_session == nullptr) {
+            throw std::invalid_argument("out_session is null");
+        }
+        const std::vector<atlas::Entity> input = toEntities(entities, entity_count);
+        const std::vector<atlas::SketchConstraint> rules = toConstraints(constraints, constraint_count);
+        const atlas::Reference dragged{entity, static_cast<atlas::PointRole>(point)};
+
+        const std::lock_guard<std::mutex> lock(solverMutex);
+        try {
+            *out_session = new atlas_sketch_drag_session{
+                {input, rules, dragged}, {entities, entities + entity_count}};
+        } catch (const std::invalid_argument&) {
+            throw;
+        } catch (const atlas::SketchConflict&) {
+            stage = ATLAS_ERROR_CONFLICT;
+            throw;
+        } catch (...) {
+            stage = ATLAS_ERROR_UNSOLVED;
+            throw;
+        }
+    });
+}
+
+atlas_status atlas_sketch_drag_move(atlas_sketch_drag_session* session, double x, double y,
+                                    atlas_sketch_entity* out_entities, uint64_t capacity,
+                                    char* error_message, uint64_t error_capacity) {
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (session == nullptr || out_entities == nullptr) {
+            throw std::invalid_argument("session or out_entities is null");
+        }
+        // The number of entities never changes, so this needs no lock.
+        if (capacity < session->staged.size()) {
+            stage = ATLAS_ERROR_BUFFER_TOO_SMALL;
+            throw std::invalid_argument("out_entities is too small");
+        }
+        const std::lock_guard<std::mutex> lock(solverMutex);
+        try {
+            takeGeometry(session->drag.moveTo(x, y), session->staged);
+        } catch (const std::invalid_argument&) {
+            throw;
+        } catch (...) {
+            stage = ATLAS_ERROR_UNSOLVED;
+            throw;
+        }
+        std::copy(session->staged.begin(), session->staged.end(), out_entities);
+    });
+}
+
+void atlas_sketch_drag_destroy(atlas_sketch_drag_session* session) {
+    delete session;
 }
 
 atlas_status atlas_model_build(const atlas_feature* features, uint64_t feature_count,

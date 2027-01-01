@@ -23,17 +23,24 @@ enum SketchError: LocalizedError, Equatable {
     }
 }
 
+extension SketchError {
+    fileprivate static func check(_ status: atlas_status, _ message: [CChar], conflict: Set<UInt32> = []) throws {
+        switch status {
+        case ATLAS_OK: break
+        case ATLAS_ERROR_CONFLICT: throw SketchError.conflict(conflict)
+        case ATLAS_ERROR_UNSOLVED: throw SketchError.unsolved
+        default: throw SketchError.invalid(String(cString: message))
+        }
+    }
+}
+
 /// Calls the constraint solver. It has its own lock and sketches are small, so
-/// this runs where it is called, including once per frame while dragging.
+/// this runs where it is called. `SketchDrag` is quicker for many frames in a row.
 enum SketchSolver {
     static func solve(_ sketch: Sketch,
                       drag: (point: PointRef, to: SIMD2<Double>)? = nil) throws -> SolvedSketch {
         var entities = sketch.entities.map(\.cValue)
-        let rules = sketch.constraints.map {
-            atlas_sketch_constraint(id: $0.id, kind: $0.kind.rawValue,
-                                    entity_a: $0.a.entity, point_a: $0.a.role.rawValue,
-                                    entity_b: $0.b.entity, point_b: $0.b.role.rawValue, value: $0.value)
-        }
+        let rules = sketch.constraints.map(\.cValue)
         var ids = [UInt32](repeating: 0, count: rules.count)
         var result = atlas_sketch_result()
         var message = [CChar](repeating: 0, count: Int(ATLAS_ERROR_MESSAGE_CAPACITY))
@@ -55,17 +62,56 @@ enum SketchSolver {
         }
 
         let named = Set(ids.prefix(Int(result.constraint_count)))
-        switch status {
-        case ATLAS_OK: break
-        case ATLAS_ERROR_CONFLICT: throw SketchError.conflict(named)
-        case ATLAS_ERROR_UNSOLVED: throw SketchError.unsolved
-        default: throw SketchError.invalid(String(cString: message))
-        }
+        try SketchError.check(status, message, conflict: named)
         var solved = sketch
         for index in solved.entities.indices {
             solved.entities[index].take(entities[index])
         }
         return SolvedSketch(sketch: solved, freedom: Int(result.degrees_of_freedom), implied: named)
+    }
+}
+
+/// Pulls one point through many targets with one solver. Owns the C session.
+final class SketchDrag {
+    /// The last good geometry.
+    private(set) var sketch: Sketch
+    private let session: OpaquePointer
+
+    init(_ sketch: Sketch, point: PointRef) throws {
+        let entities = sketch.entities.map(\.cValue), rules = sketch.constraints.map(\.cValue)
+        var message = [CChar](repeating: 0, count: Int(ATLAS_ERROR_MESSAGE_CAPACITY))
+        let messageCount = UInt64(message.count)
+        var made: OpaquePointer?
+        let status = atlas_sketch_drag_begin(entities, UInt64(entities.count), rules, UInt64(rules.count),
+                                             point.entity, point.role.rawValue, &made,
+                                             &message, messageCount)
+        try SketchError.check(status, message)
+        guard let made else { throw SketchError.invalid("no session") }
+        self.sketch = sketch
+        session = made
+    }
+
+    deinit { atlas_sketch_drag_destroy(session) }
+
+    /// Changes nothing if it throws.
+    func move(to target: SIMD2<Double>) throws -> Sketch {
+        var entities = [atlas_sketch_entity](repeating: atlas_sketch_entity(), count: sketch.entities.count)
+        var message = [CChar](repeating: 0, count: Int(ATLAS_ERROR_MESSAGE_CAPACITY))
+        let entityCount = UInt64(entities.count), messageCount = UInt64(message.count)
+        let status = atlas_sketch_drag_move(session, target.x, target.y, &entities, entityCount,
+                                            &message, messageCount)
+        try SketchError.check(status, message)
+        for index in entities.indices {
+            sketch.entities[index].take(entities[index])
+        }
+        return sketch
+    }
+}
+
+extension SketchConstraint {
+    fileprivate var cValue: atlas_sketch_constraint {
+        atlas_sketch_constraint(id: id, kind: kind.rawValue, entity_a: a.entity, point_a: a.role.rawValue,
+                                entity_b: b.entity, point_b: b.role.rawValue, value: value)
     }
 }
 
