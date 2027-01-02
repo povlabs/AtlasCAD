@@ -62,7 +62,10 @@ final class EditorModel: ObservableObject {
     enum ExportObstacle: CaseIterable, Equatable {
         /// The part file could not be read.
         case unreadable
-        case sketchOpen, extrudeOpen
+        case sketchOpen
+        /// The extrude settings wait for OK or Cancel. While they are being saved
+        /// neither works, which counts as busy.
+        case extrudeOpen
         /// Rebuilding, saving, importing, exporting or measuring.
         case busy
         /// The part has no features.
@@ -147,7 +150,7 @@ final class EditorModel: ObservableObject {
     var exportObstacle: ExportObstacle? {
         if !isLoaded { return .unreadable }
         if session != nil { return .sketchOpen }
-        if draft != nil { return .extrudeOpen }
+        if draft != nil, !isCommitting { return .extrudeOpen }
         if isBusy || isCommitting || isMeasuring { return .busy }
         return document.features.isEmpty ? .empty : nil
     }

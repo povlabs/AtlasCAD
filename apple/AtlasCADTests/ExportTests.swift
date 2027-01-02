@@ -193,6 +193,21 @@ final class ExportTests: XCTestCase {
         XCTAssertNil(model.exportObstacle)
     }
 
+    /// OK and Cancel are both disabled then, so the menu must not ask for them.
+    func testSavingTheExtrudeSettingsCountsAsBusy() async throws {
+        let model = try await openPart(try block())
+        model.editFeature(model.document.features[0].id)
+        model.changeDraft { $0.distance = 25 }
+        try await settle(model) { model.draft?.isChecked == true }
+        XCTAssertEqual(model.exportObstacle, .extrudeOpen)
+        model.acceptDraft()
+        XCTAssertNotNil(model.draft)
+        XCTAssertEqual(model.exportObstacle, .busy)
+        XCTAssertFalse(model.isIdle)
+        try await settle(model) { model.exportObstacle == nil }
+        XCTAssertEqual(model.document.features[0].distance, 25)
+    }
+
     func testTheEditorIsBusyAsSoonAsAnExportStarts() async throws {
         let model = try await openPart(try block())
         model.notice = .init(text: "old", kind: .problem)
