@@ -15,6 +15,8 @@ The portable proof uses Open CASCADE Technology (OCCT) under LGPL 2.1 with the O
 
 ## Candidates
 
+For components that could replace our own work in coming releases, see the [component research](research/components.md). It adopts nothing.
+
 | Candidate and tag | Reported license and primary sources | Due diligence |
 | --- | --- | --- |
 | Open CASCADE Technology V8_0_2 | [LGPL 2.1](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/LICENSE_LGPL_21.txt), with an [OCCT exception](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/OCCT_LGPL_EXCEPTION.txt) | Review section 6. The exception covers material from header files and requires prominent notice. It is not blanket permission to link statically. |
