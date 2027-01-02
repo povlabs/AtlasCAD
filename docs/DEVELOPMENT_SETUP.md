@@ -57,6 +57,17 @@ The dependency build uses up to seven concurrent jobs. Lower `-Jobs` on memory-c
 
 The export wrapper runs the proof twice, first to stage the exact B-Rep and then to re-read it in a fresh process. Only successful validation permits renaming the sibling file over the destination. The adapter limits inputs to 8 MiB, one solid and millimetre units. This fixture verifier is for trusted test data. It is not a general file importer.
 
+### Drag benchmark
+
+`atlas_drag_benchmark` is built with the proof. It drags 20 joined rectangles and a chain of 200 linked lines, once with a full solve for every frame and once with one drag session, and prints the median time of both. It fails if their geometry differs by more than 1e-6 mm. Use a Release build and close other heavy programs. The default of 60 frames takes about 20 seconds.
+
+```powershell
+$env:PATH = "$(Split-Path (Get-ChildItem build\occt-Release -Recurse -Filter TKernel.dll).FullName);$env:PATH"
+.\build\atlas-Release\atlas_drag_benchmark.exe --frames 60
+```
+
+CTest runs it with a few frames only, to check that it works.
+
 When finished, release only the mapping created above. Remap the same letter before reusing those builds.
 
 ```powershell
