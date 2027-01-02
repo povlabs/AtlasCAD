@@ -137,8 +137,9 @@ final class EditorModel: ObservableObject {
         selectedFace = 0
     }
 
-    /// Moves to another version of the document. `accepted` updates undo and redo
-    /// and runs only on success. Nothing else can start until this has ended.
+    /// Moves to another version of the document. `accepted` updates undo and redo.
+    /// It runs only on success, once the new version is on screen. Nothing else
+    /// can start until this has ended.
     private func commit(_ next: PartDocument, accepted: @escaping () -> Void) {
         guard !isCommitting else { return }
         guard next != document else { accepted(); return }
@@ -149,11 +150,11 @@ final class EditorModel: ObservableObject {
             await attempt {
                 guard let prepared = try await self.build(next, number) else { return }
                 self.savedData = try self.library.save(next, to: self.url, replacing: self.savedData)
-                accepted()
                 self.document = next
                 self.committed = prepared
                 self.viewport?.display(prepared)
                 self.selectedFace = 0
+                accepted()
             }
         }
     }
@@ -247,6 +248,7 @@ final class EditorModel: ObservableObject {
     /// of a feature.
     func editSketch(of id: UInt32) {
         guard isLoaded, session == nil, !isMeasuring, !isCommitting else { return }
+        guard document.feature(id)?.imported == nil else { return }  // it has no sketch
         guard let feature = draft?.feature.id == id ? draft?.feature : document.feature(id),
               let start = draft ?? document.feature(id).map({ Draft(feature: $0, isNew: false, isChecked: true) })
         else { return }
@@ -404,7 +406,7 @@ final class EditorModel: ObservableObject {
     // MARK: Features
 
     func editFeature(_ id: UInt32) {
-        guard isIdle, let feature = document.feature(id) else { return }
+        guard isIdle, let feature = document.feature(id), feature.imported == nil else { return }
         notice = nil
         draft = Draft(feature: feature, isNew: false, isChecked: true)
     }
@@ -462,7 +464,28 @@ final class EditorModel: ObservableObject {
         commitEdit(next)
     }
 
-    // MARK: Export and measurement
+    // MARK: Import, export and measurement
+
+    /// Makes the solid of a STEP file the first step of an empty part.
+    func importSTEP(from url: URL) {
+        guard isIdle else { return }
+        guard document.features.isEmpty else {
+            notice = Notice(text: String(localized: "A STEP file can only be imported into an empty part."), isError: true)
+            return
+        }
+        notice = nil
+        isBusy = true
+        Task {
+            var solid: ImportedSolid?
+            await attempt { solid = try await self.kernel.importSTEP(at: url) }
+            isBusy = false
+            guard let solid else { return }
+            var next = document
+            let id = next.makeID()
+            next.put(PartFeature(id: id, imported: solid))
+            commitEdit(next) { self.viewport?.resetCamera() }
+        }
+    }
 
     func exportSTEP() {
         guard isIdle, !document.features.isEmpty else { return }

@@ -1,5 +1,18 @@
 # Progress
 
+## 2027-01-02 · STEP import
+
+An empty part can take the exact solid of a STEP file as its first step ([#23](https://github.com/povlabs/AtlasCAD/issues/23), [D15](DECISIONS.md)). The coordinating thread reported these runs on the issue for the core part, at commit `2082c55`:
+
+| Check at `2082c55` | Result |
+| --- | --- |
+| Windows, Release, run [53230905710](https://github.com/povlabs/AtlasCAD/actions/runs/53230905710) | All 10 CTest suites passed, including `import` with the NX and SolidWorks files |
+| Hosted Mac, run [53230909033](https://github.com/povlabs/AtlasCAD/actions/runs/53230909033) | Passed |
+
+The app part came after that commit. On a Mac with Xcode 27.3, its Swift code and tests passed the type check. The import and document tests, 14 in all, passed on an iPad (A16) simulator with a stand-in for the core that fakes every solid. That checks the app's own logic, not the geometry.
+
+Not verified: the app part with the real core, the system file picker, and anything on the iPad itself.
+
 ## 2027-01-02 · Which points and sizes can still move
 
 A full solve now also reports, for each entity, whether its start, end, centre or radius can still move ([#25](https://github.com/povlabs/AtlasCAD/issues/25)). The C call is `atlas_sketch_analyze`, and the app's solved sketch carries the result. No colours changed.

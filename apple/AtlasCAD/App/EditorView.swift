@@ -1,5 +1,6 @@
 import MetalKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct EditorView: View {
     @StateObject private var model: EditorModel
@@ -37,7 +38,7 @@ struct EditorView: View {
         .task {
             await model.open()
             #if DEBUG
-            if Demo.wantsSketch, let first = model.document.features.first { model.editSketch(of: first.id) }
+            if Demo.wantsSketch, let first = model.document.features.first, first.imported == nil { model.editSketch(of: first.id) }
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
@@ -136,11 +137,14 @@ extension View {
 /// Starting points while nothing is being edited.
 private struct SolidPanel: View {
     @ObservedObject var model: EditorModel
+    @State private var isImporting = false
+    /// Extensions match in any letter case.
+    private static let stepTypes = ["step", "stp"].compactMap { UTType(filenameExtension: $0) }
 
     var body: some View {
         VStack(spacing: 10) {
             if model.document.features.isEmpty {
-                Text("Choose where to draw your first sketch.").foregroundStyle(.secondary)
+                Text("Choose where to draw your first sketch, or import a STEP file.").foregroundStyle(.secondary)
             } else if let mesh = model.mesh {
                 HStack(spacing: 16) {
                     Text(verbatim: [mesh.size.x, mesh.size.y, mesh.size.z].map(Measure.text).joined(separator: " × ") + " mm")
@@ -162,16 +166,26 @@ private struct SolidPanel: View {
                     Button("Top plane") { model.newSketch(on: .xy) }
                     Button("Front plane") { model.newSketch(on: .xz) }
                     Button("Right plane") { model.newSketch(on: .yz) }
+                    if model.document.features.isEmpty {
+                        Button("Import STEP", systemImage: "square.and.arrow.down") { isImporting = true }
+                    }
                 }
             }
             .buttonStyle(.bordered)
             .disabled(!model.isIdle)
         }
         .panel()
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: Self.stepTypes) { result in
+            switch result {
+            case .success(let url): model.importSTEP(from: url)
+            case .failure(let error): model.notice = .init(text: error.localizedDescription, isError: true)
+            }
+        }
     }
 }
 
-/// Features in order. Tapping one edits it.
+/// Features in order. Tapping one edits it, except for an import, which has
+/// nothing to edit and can only be deleted.
 private struct StepList: View {
     @ObservedObject var model: EditorModel
 
@@ -182,23 +196,11 @@ private struct StepList: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(model.document.features.enumerated()), id: \.element.id) { index, feature in
-                            Button { model.editFeature(feature.id) } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: feature.operation == .add ? "cube.fill" : "cube.transparent")
-                                    Text(verbatim: "\(index + 1).")
-                                    Text(feature.operation == .add ? "Extrude" : "Cut")
-                                    Spacer(minLength: 8)
-                                    if feature.extent == .throughAll { Text("all") }
-                                    else { Text(verbatim: Measure.text(feature.distance)) }
-                                }
-                                .monospacedDigit()
-                                .padding(.vertical, 8).padding(.horizontal, 10)
-                                .background(model.draft?.feature.id == feature.id ? Color.accentColor.opacity(0.18) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 8))
-                                .contentShape(Rectangle())
+                            if let solid = feature.imported {
+                                importRow(index, feature.id, solid.fileName)
+                            } else {
+                                sketchedRow(index, feature)
                             }
-                            .buttonStyle(.plain)
-                            .disabled(!model.isIdle)
                         }
                     }
                 }
@@ -208,6 +210,44 @@ private struct StepList: View {
             .frame(width: 200)
             .panel()
         }
+    }
+
+    private func sketchedRow(_ index: Int, _ feature: PartFeature) -> some View {
+        Button { model.editFeature(feature.id) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: feature.operation == .add ? "cube.fill" : "cube.transparent")
+                Text(verbatim: "\(index + 1).")
+                Text(feature.operation == .add ? "Extrude" : "Cut")
+                Spacer(minLength: 8)
+                if feature.extent == .throughAll { Text("all") }
+                else { Text(verbatim: Measure.text(feature.distance)) }
+            }
+            .monospacedDigit()
+            .padding(.vertical, 8).padding(.horizontal, 10)
+            .background(model.draft?.feature.id == feature.id ? Color.accentColor.opacity(0.18) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.isIdle)
+    }
+
+    private func importRow(_ index: Int, _ id: UInt32, _ fileName: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "square.and.arrow.down")
+            Text(verbatim: "\(index + 1).").monospacedDigit()
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Imported")
+                Text(verbatim: fileName).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Button(role: .destructive) { model.deleteFeature(id) } label: {
+                Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
+            }
+            .disabled(!model.isIdle)
+        }
+        .padding(.vertical, 8).padding(.horizontal, 10)
     }
 }
 

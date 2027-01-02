@@ -12,6 +12,17 @@
         }
       }
     },
+    "A STEP file can only be imported into an empty part.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası yalnızca boş bir parçaya aktarılabilir."
+          }
+        }
+      }
+    },
     "Add material": {
       "extractionState": "manual",
       "localizations": {
@@ -56,13 +67,13 @@
         }
       }
     },
-    "Choose where to draw your first sketch.": {
+    "Choose where to draw your first sketch, or import a STEP file.": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İlk çizimini nereye yapacağını seç."
+            "value": "İlk çizimini nereye yapacağını seç ya da bir STEP dosyası içe aktar."
           }
         }
       }
@@ -382,6 +393,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yatay"
+          }
+        }
+      }
+    },
+    "Import STEP": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP içe aktar"
+          }
+        }
+      }
+    },
+    "Imported": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçe aktarıldı"
           }
         }
       }
@@ -881,6 +914,94 @@
         }
       }
     },
+    "The STEP file does not state its length unit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası uzunluk birimini belirtmiyor."
+          }
+        }
+      }
+    },
+    "The STEP file holds loose geometry outside the solid.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyasında katıya ait olmayan serbest geometri var."
+          }
+        }
+      }
+    },
+    "The STEP file holds no exact solid.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyasında kesin bir katı yok."
+          }
+        }
+      }
+    },
+    "The STEP file holds only a mesh, not an exact solid.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyasında yalnızca üçgen ağ var, kesin bir katı yok."
+          }
+        }
+      }
+    },
+    "The STEP file holds several solids, and only one is supported.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyasında birden fazla katı var. Şimdilik tek katı destekleniyor."
+          }
+        }
+      }
+    },
+    "The STEP file is damaged or incomplete.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası hasarlı veya eksik."
+          }
+        }
+      }
+    },
+    "The STEP file is empty.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası boş."
+          }
+        }
+      }
+    },
+    "The STEP file is larger than the 32 MiB limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası 32 MiB sınırından büyük."
+          }
+        }
+      }
+    },
     "The display mesh is not usable.": {
       "extractionState": "manual",
       "localizations": {
@@ -910,6 +1031,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu çizimin yüzeyi bitmiş parçada görünmüyor."
+          }
+        }
+      }
+    },
+    "The file could not be read.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya okunamadı."
           }
         }
       }
@@ -965,6 +1097,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çizimde kullanılamayan bir şey var."
+          }
+        }
+      }
+    },
+    "The solid in the STEP file failed the exact geometry checks.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyasındaki katı, kesin geometri denetimlerinden geçemedi."
           }
         }
       }
@@ -1031,6 +1174,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu parça AtlasCAD'in daha yeni bir sürümüyle kaydedilmiş."
+          }
+        }
+      }
+    },
+    "This part was saved in a format that this version of AtlasCAD cannot open. It was not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu parça, AtlasCAD'in bu sürümünün açamadığı bir biçimde kaydedilmiş. Dosyaya dokunulmadı."
           }
         }
       }
@@ -1345,6 +1499,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "The solids could not be combined."
+          }
+        }
+      }
+    },
+    "the stored solid is damaged": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı katı hasarlı."
           }
         }
       }

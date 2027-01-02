@@ -214,7 +214,7 @@ final class DocumentTests: XCTestCase {
         let url = try library.create(named: "Part")
         let good = try Demo.flange().encoded()
         let newer = Data(String(decoding: good, as: UTF8.self)
-            .replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2").utf8)
+            .replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : 4").utf8)
         let reused = Data(String(decoding: good, as: UTF8.self)
             .replacingOccurrences(of: "\"nextID\" : 5", with: "\"nextID\" : 2").utf8)
         let exhausted = Data(String(decoding: good, as: UTF8.self)

@@ -2,6 +2,14 @@
 
 **2026-12-30 · Phase 2 authorized.** D4 extends the earlier portable proof approval. D5 changes who does the work, not its scope.
 
+## D15 · STEP import is part of release 0.2 · approved
+
+On 2027-01-02 the owner approved the plan for STEP import on [issue #23](https://github.com/povlabs/AtlasCAD/issues/23). It moves from release 0.5 to 0.2 in the [release plan](ROADMAP.md) and needs no separate authorization.
+
+- **Scope.** One exact solid, up to 32 MiB, as the first step of an empty part. A file with several solids is refused. So is one with loose geometry that belongs to the model, because nothing is left out without a word. Geometry that only draws annotations is ignored.
+- **Storage.** The part file keeps the translated solid, not the STEP file. See the [decision record](../.kalfa/decisions/0000-imported-solids-stored-as-brep.md).
+- **Numbers.** Part files become version 3 and the C interface becomes version 4. The [architecture](ARCHITECTURE.md#version-numbers) explains them.
+
 ## D11 · Contributors choose their models · approved
 
 On 2026-12-31 hueypov approved this on [issue #13](https://github.com/povlabs/AtlasCAD/issues/13). HozaktasGG, the other owner, agreed outside GitHub, and hueypov confirmed that agreement on the issue the same day.

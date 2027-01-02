@@ -57,6 +57,12 @@ Run the same pipeline, including STEP, through XCTest in a signed app on a named
 
 Record median and p95 frame time over a 30 second orbit, plus baseline and peak memory.
 
+## STEP import
+
+- **Core, CTest.** [tests/import.cpp](../tests/import.cpp) and [tests/bridge.c](../tests/bridge.c) cover units, refusals, annotations, exact storage, face names, and adding and cutting on an imported face. They use one Siemens NX 8.5 file and one SolidWorks 2025 file. Their origins, licenses and expected sizes are in [tests/step-files](../tests/step-files/README.md).
+- **App, XCTest.** [ImportTests.swift](../apple/AtlasCADTests/ImportTests.swift) covers import into an empty part, refused files, undo and redo, saving and reopening, damaged stored data and file versions.
+- **By hand, on the iPad.** The system file picker with `.step` and `.stp` files, from this iPad and from a cloud folder, with networking off.
+
 ## Later phases
 
 - **Solver** Constraint states, DOF counts, conflicts and degeneracies

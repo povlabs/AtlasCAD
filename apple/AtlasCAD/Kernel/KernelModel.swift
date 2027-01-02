@@ -5,7 +5,7 @@ import Foundation
 /// localized description is for people.
 struct KernelError: LocalizedError, Equatable {
     enum Kind: Equatable {
-        case invalidArgument, bufferTooSmall, pathExists, stepWrite, stepRead
+        case invalidArgument, bufferTooSmall, pathExists, stepWrite, stepRead, stepImport
         case geometry, outOfMemory, internalFailure
         case incompatibleLibrary, invalidMesh, publish
     }
@@ -18,8 +18,8 @@ struct KernelError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch kind {
         case .stepRead: return String(localized: "The STEP file could not be read. It may be missing or damaged.")
-        // The core explains modelling failures in a fixed set of sentences.
-        case .geometry: return Bundle.main.localizedString(forKey: diagnostic, value: diagnostic, table: nil)
+        // The core explains modelling failures and refused imports in a fixed set of sentences.
+        case .geometry, .stepImport: return Bundle.main.localizedString(forKey: diagnostic, value: diagnostic, table: nil)
         case .stepWrite: return String(localized: "The STEP file could not be written and verified.")
         case .pathExists: return String(localized: "The export was stopped because the staging file already exists.")
         case .publish: return String(localized: "The verified STEP file could not be moved into place.")
@@ -52,12 +52,13 @@ final class KernelModel {
 
     /// Rebuilds the part, which needs at least one feature.
     static func build(_ document: PartDocument) throws -> KernelModel {
-        let (features, entities) = lower(document.features)
         var failed: UInt32 = 0
         return try naming(&failed) { failed in
-            try make { model, message, capacity in
-                atlas_model_build(features, UInt64(features.count), entities, UInt64(entities.count),
-                                  model, failed, message, capacity)
+            try lowering(document.features) { features, entities in
+                try make { model, message, capacity in
+                    atlas_model_build(features, UInt64(features.count), entities, UInt64(entities.count),
+                                      model, failed, message, capacity)
+                }
             }
         }
     }
@@ -67,13 +68,14 @@ final class KernelModel {
         guard let index = document.features.firstIndex(where: { $0.id == id }) else {
             throw KernelError(kind: .invalidArgument, diagnostic: "unknown feature")
         }
-        let (features, entities) = lower(Array(document.features[...index]))
         var failed: UInt32 = 0
         var frame = atlas_frame()
         try naming(&failed) { failed in
-            try check { message, capacity in
-                atlas_feature_frame(features, UInt64(features.count), entities, UInt64(entities.count),
-                                    &frame, failed, message, capacity)
+            try lowering(Array(document.features[...index])) { features, entities in
+                try check { message, capacity in
+                    atlas_feature_frame(features, UInt64(features.count), entities, UInt64(entities.count),
+                                        &frame, failed, message, capacity)
+                }
             }
         }
         return PlaneFrame(frame)
@@ -90,12 +92,27 @@ final class KernelModel {
         }
     }
 
+    /// The C form of the features, valid only during `work`, because it points into
+    /// the data of an import. Only the first feature can be one, and the core
+    /// refuses an import without data.
+    private static func lowering<Value>(
+        _ features: [PartFeature], _ work: ([atlas_feature], [atlas_sketch_entity]) throws -> Value
+    ) throws -> Value {
+        var (lowered, entities) = lower(features)
+        guard let solid = features.first?.imported else { return try work(lowered, entities) }
+        return try solid.data.withUnsafeBytes { bytes in
+            lowered[0].solid_data = bytes.bindMemory(to: UInt8.self).baseAddress
+            lowered[0].solid_size = UInt64(bytes.count)
+            return try work(lowered, entities)
+        }
+    }
+
     private static func lower(_ features: [PartFeature]) -> ([atlas_feature], [atlas_sketch_entity]) {
         var entities: [atlas_sketch_entity] = []
         let lowered = features.map { feature -> atlas_feature in
             var value = atlas_feature()
             value.id = feature.id
-            value.operation = feature.operation.rawValue
+            value.operation = feature.imported == nil ? feature.operation.rawValue : ATLAS_OPERATION_IMPORT
             value.extent = feature.extent.rawValue
             value.reversed = feature.reversed ? 1 : 0
             value.distance = feature.distance
@@ -127,6 +144,27 @@ final class KernelModel {
         }
         var frame = atlas_frame()
         return atlas_base_plane(value, &frame) == ATLAS_OK ? PlaneFrame(frame) : nil
+    }
+
+    /// Reads the one exact solid of a STEP file, in millimetres. The file is only read.
+    static func importSTEP(at url: URL) throws -> ImportedSolid {
+        try requireMatchingLibrary()
+        var handle: OpaquePointer?
+        try url.withUnsafeFileSystemRepresentation { path in
+            try check { atlas_solid_import_step(path, &handle, $0, $1) }
+        }
+        guard let handle else {
+            throw KernelError(kind: .internalFailure, diagnostic: "success without a solid")
+        }
+        defer { atlas_solid_destroy(handle) }
+        var size: UInt64 = 0
+        try require(atlas_solid_get_size(handle, &size), "reading the solid's size")
+        var data = Data(count: Int(size))
+        let status = data.withUnsafeMutableBytes { bytes in
+            atlas_solid_copy_data(handle, bytes.bindMemory(to: UInt8.self).baseAddress, UInt64(bytes.count))
+        }
+        try require(status, "copying the solid")
+        return ImportedSolid(fileName: url.lastPathComponent, data: data)
     }
 
     static func openSTEP(at url: URL) throws -> KernelModel {
@@ -198,16 +236,20 @@ final class KernelModel {
     private static func make(
         _ body: (UnsafeMutablePointer<OpaquePointer?>, UnsafeMutablePointer<CChar>, UInt64) -> atlas_status
     ) throws -> KernelModel {
-        let version = atlas_abi_version()
-        guard version == UInt32(ATLAS_ABI_VERSION) else {
-            throw KernelError(kind: .incompatibleLibrary, diagnostic: "library ABI \(version)")
-        }
+        try requireMatchingLibrary()
         var handle: OpaquePointer?
         try check { message, capacity in body(&handle, message, capacity) }
         guard let handle else {
             throw KernelError(kind: .internalFailure, diagnostic: "success without a model")
         }
         return KernelModel(handle: handle)
+    }
+
+    private static func requireMatchingLibrary() throws {
+        let version = atlas_abi_version()
+        guard version == UInt32(ATLAS_ABI_VERSION) else {
+            throw KernelError(kind: .incompatibleLibrary, diagnostic: "library ABI \(version)")
+        }
     }
 
     private static func check(
@@ -232,6 +274,7 @@ final class KernelModel {
         case ATLAS_ERROR_STEP_WRITE: kind = .stepWrite
         case ATLAS_ERROR_STEP_READ: kind = .stepRead
         case ATLAS_ERROR_GEOMETRY: kind = .geometry
+        case ATLAS_ERROR_IMPORT: kind = .stepImport
         case ATLAS_ERROR_OUT_OF_MEMORY: kind = .outOfMemory
         default: kind = .internalFailure
         }
