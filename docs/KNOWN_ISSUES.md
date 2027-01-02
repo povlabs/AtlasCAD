@@ -4,6 +4,32 @@
 
 OCCT 8.0.2 [gp_Trsf::Invert](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/FoundationClasses/TKMath/gp/gp_Trsf.cxx#L406-L408) negates the offset of a point reflection. With a mirror centre of (1, 2, 3), the origin maps to (2, 4, 6). Applying `Inverted()` then gave (-4, -8, -12) in an independent MSVC probe. Applying the same reflection twice restores the origin. The [mesh test](../tests/mesh.cpp) keeps the off-origin case, checks the forward transform analytically and uses the reflection itself as its inverse. The extractor only applies forward transforms. Retest on kernel upgrades and guard future inverse mapping for picking and mirror features. No upstream source patch was made.
 
+## STEP export on the iPad · 2027-01-02
+
+The owner reported that STEP export does not work on the iPad ([#48](https://github.com/povlabs/AtlasCAD/issues/48)). The symptom on the device is not known. One fault was reproduced and fixed. Whether it is the one the owner met is still open.
+
+**Found: the read-back check refused correct files.** After writing the file, the app reads it back and checks it. OCCT's reader estimates how far each edge lies from its faces from sampled points, and the estimate can be too low. The exact check then refused the solid, although geometry and volume were right. Two crossing round holes of 16 mm and 10 mm were enough: the reader gave 0.000000137 mm, and the real distance was 0.000000170 mm. The reader now measures that distance as the check does and raises the tolerance to it. The check and its volume limit are unchanged.
+
+| Random parts of 2 to 6 steps, Windows Release, through the C interface | Built | Refused on export |
+| --- | --- | --- |
+| Before the fix | 1,270 | 28, all by this check, none for their volume |
+| After the fix, the first 140 of each of five of those series | 700 | 0 |
+| After the fix, five other series at ten times the size | 700 | 0 |
+
+The largest distance measured was 0.00002 mm, and 0.00012 mm at ten times the size. Tolerances are raised up to 0.001 mm. An edge that is further off is still refused.
+
+| Other listed cause | Result |
+| --- | --- |
+| Read-back of cuts through everything, touching shapes, overlapping shapes and sketches on faces | Ruled out for the tested parts. They export and read back with the volume worked out by hand, before and after the fix. A closed hollow and a one metre plate with 49 holes do too. See [the core tests](../tests/part.cpp). |
+| Export menu entry without text | Open. The code let it inherit the icon-only style of the top bar, but nobody has seen the effect. The entry now has its own style. |
+| Menu disabled without a reason | Open as the cause of the report. The code did disable the whole menu while a sketch or the extrude settings were open, while busy and for an empty part. The menu now always opens and says why. |
+| Share button in the message | Open. Its style was not changed. The share sheet now opens by itself, so the button is only a second way. |
+| Release on the device, Debug in the simulator | Open. In the Xcode project they differ in Swift optimisation and whole-module compilation, C optimisation, the `DEBUG` condition, testability, debug information, dead code stripping and the debug dylib. The core is a Release build in both, compiled for another SDK. No setting was seen to affect export, but that comes from reading, not from a run. |
+
+**Not verified yet:** the owner's export on a real iPad, and opening the exported file in another program.
+
+**Import has the same weakness.** Import STEP uses its own reader, which still refuses such a file. The exported part with the two crossing holes is refused with "The solid in the STEP file failed the exact geometry checks." This needs its own ticket.
+
 ## Long chains are still slow to drag · 2027-01-02
 
 A drag keeps its solver, but PlaneGCS still solves dense matrices for every frame. The chain of 200 linked lines takes about 30 ms a frame on the desktop, more than the 16.7 ms that 60 frames a second allow, and its first frame also waits about 270 ms for the setup. Times are in [progress](PROGRESS.md). A faster way to solve long chains needs its own ticket.

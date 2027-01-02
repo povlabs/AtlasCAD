@@ -20,9 +20,11 @@ struct KernelError: LocalizedError, Equatable {
         case .stepRead: return String(localized: "The STEP file could not be read. It may be missing or damaged.")
         // The core explains modelling failures and refused imports in a fixed set of sentences.
         case .geometry, .stepImport: return Bundle.main.localizedString(forKey: diagnostic, value: diagnostic, table: nil)
-        case .stepWrite: return String(localized: "The STEP file could not be written and verified.")
+        case .stepWrite:
+            return String(localized: "The STEP file was not saved, because it could not be written or did not match the part when checked. An earlier STEP file was left as it was.")
         case .pathExists: return String(localized: "The export was stopped because the staging file already exists.")
-        case .publish: return String(localized: "The verified STEP file could not be moved into place.")
+        case .publish:
+            return String(localized: "The STEP file was checked but could not be saved next to the part. An earlier STEP file was left as it was.")
         case .outOfMemory: return String(localized: "There is not enough memory to finish.")
         case .invalidMesh: return String(localized: "The display mesh is not usable.")
         case .incompatibleLibrary: return String(localized: "The geometry core does not match this app.")

@@ -278,22 +278,107 @@ void testFailures() {
     CHECK(close(volume({add(1, 5, guided)}), 500));
 }
 
+// Writes a part as STEP and reads it back with the checks of a real export: one
+// valid solid with the volume worked out by hand.
+TopoDS_Shape throughStep(const Part& part, double expected, const std::filesystem::path& folder) {
+    CHECK(close(solidVolume(part.shape), expected));
+    const auto path = folder / "part-test.step";
+    std::filesystem::remove(path);
+    writeStep(part.shape, path);
+    const TopoDS_Shape read = readStep(path);
+    std::filesystem::remove(path);
+    validateSolid(read);
+    CHECK(close(solidVolume(read), expected));
+    CHECK(close(solidVolume(read), solidVolume(part.shape)));
+    return read;
+}
+
 void testStep(const std::filesystem::path& folder) {
     const Part part = buildPart({add(1, 12, {circle(1, 0, 0, 25)}),
                                  on(add(2, 30, {circle(1, 0, 0, 12)}), kTop),
                                  on(through(add(3, 0, {circle(1, 0, 0, 6)})), {2, FaceRole::EndCap, 0}),
                                  on(through(add(4, 0, {circle(1, 18, 0, 2), circle(2, -18, 0, 2)})), kTop)});
-    const double expected = kPi * (625 * 12 + 144 * 30 - 36 * 42 - 2 * 4 * 12);
-    CHECK(close(solidVolume(part.shape), expected));
     checkFaces(part);
-    const auto path = folder / "part-test.step";
-    std::filesystem::remove(path);
-    writeStep(part.shape, path);
-    const TopoDS_Shape read = readStep(path);
-    validateSolid(read);
-    CHECK(close(solidVolume(read), expected));
+    const TopoDS_Shape read = throughStep(part, kPi * (625 * 12 + 144 * 30 - 36 * 42 - 2 * 4 * 12), folder);
     CHECK(signature(read) == signature(part.shape));
-    std::filesystem::remove(path);
+}
+
+// What two round bars with crossing axes share, by the trapezoidal rule, which
+// converges very fast for a periodic function.
+double crossing(double small, double large) {
+    constexpr int steps = 2000;
+    double sum = 0;
+    for (int i = 0; i < steps; ++i) {
+        const double y = small * std::sin(2 * kPi * i / steps);
+        sum += (small * small - y * y) * std::sqrt(large * large - y * y);
+    }
+    return 4 * sum * kPi / steps;
+}
+
+// The shapes an export could wrongly refuse when it reads its own file back.
+void testStepShapes(const std::filesystem::path& folder) {
+    const Feature block = add(1, 20, box(0, 0, 40, 30));
+    const FaceName front{1, FaceRole::Side, 1};
+    const std::pair<const char*, std::function<void()>> shapes[] = {
+        {"a cut through everything", [&] {
+            throughStep(buildPart({block, on(through(add(2, 0, {circle(1, 20, 15, 5)})), kTop)}),
+                        24000 - 500 * kPi, folder);
+            // An open slot as well.
+            throughStep(buildPart({block, on(through(add(2, 0, box(15, -1, 10, 16))), kTop)}),
+                        24000 - 10 * 15 * 20, folder);
+        }},
+        {"touching shapes", [&] {
+            throughStep(buildPart({block, add(2, 20, box(40, 0, 10, 30))}), 30000, folder);
+            throughStep(buildPart({block, add(2, 10, box(40, 5, 10, 10))}), 25000, folder);
+        }},
+        {"overlapping shapes", [&] {
+            throughStep(buildPart({block, add(2, 10, box(30, 20, 30, 30))}), 24000 + 800 * 10, folder);
+            // Half of this round boss lies beside the block.
+            throughStep(buildPart({block, add(2, 20, {circle(1, 40, 15, 8)})}), 24000 + 32 * kPi * 20, folder);
+        }},
+        {"a sketch on a face", [&] {
+            throughStep(buildPart({block, on(add(2, 5, box(5, 5, 10, 10)), kTop),
+                                   on(cut(add(3, 4, {circle(1, 20, 10, 3)})), front)}),
+                        24000 + 500 - 36 * kPi, folder);
+        }},
+        {"crossing holes", [&] {
+            throughStep(buildPart({block, on(through(add(2, 0, {circle(1, 20, 15, 8)})), kTop),
+                                   on(through(add(3, 0, {circle(1, 20, 10, 5)})), front)}),
+                        24000 - 64 * kPi * 20 - 25 * kPi * 30 + crossing(5, 8), folder);
+        }},
+        {"crossing round bosses", [&] {
+            // OCCT reads one edge of this part with far too small a tolerance. The
+            // volume has no simple formula, so only the round trip is compared.
+            Feature upper = on(add(2, 14.33, {circle(1, 7.26, -4.88, 12.66)}), kTop);
+            upper.extent = Extent::Symmetric;
+            const Part part = buildPart({block, upper, on(add(3, 20.94, {circle(1, 25.01, 24.3, 9.51)}), front)});
+            throughStep(part, solidVolume(part.shape), folder);
+        }},
+        {"a closed hollow", [&] {
+            Feature centred = block;
+            centred.extent = Extent::Symmetric;
+            Feature inner = cut(add(2, 10, box(10, 10, 10, 10)));
+            inner.extent = Extent::Symmetric;
+            throughStep(buildPart({centred, inner}), 24000 - 1000, folder);
+        }},
+        {"a plate with many holes", [&] {
+            Entities holes;
+            for (int i = 0; i < 49; ++i) {
+                holes.push_back(circle(static_cast<std::uint32_t>(i + 1), 70 + 140 * (i % 7), 70 + 140 * (i / 7), 20));
+            }
+            throughStep(buildPart({add(1, 10, box(0, 0, 1000, 1000)), on(through(add(2, 0, holes)), kTop)}),
+                        1e7 - 49 * 400 * kPi * 10, folder);
+        }}};
+    for (const auto& [name, run] : shapes) {
+        const int before = failures;
+        try {
+            run();
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+            ++failures;
+        }
+        if (failures != before) std::fprintf(stderr, "FAIL STEP of %s\n", name);
+    }
 }
 
 }  // namespace
@@ -303,7 +388,8 @@ int main(int argc, char** argv) {
         {"drilled block", testDrilledBlock}, {"edits", testEditsPropagate},
         {"extents", testExtentsAndPlanes},   {"merged faces", testMergedFaces},
         {"names", testNamesDieWithTheirFaces}, {"scale", testScale},
-        {"failures", testFailures},          {"step", [&] { testStep(argc > 1 ? argv[1] : "."); }}};
+        {"failures", testFailures},          {"step", [&] { testStep(argc > 1 ? argv[1] : "."); }},
+        {"step shapes", [&] { testStepShapes(argc > 1 ? argv[1] : "."); }}};
     for (const auto& [name, run] : tests) {
         try {
             run();
