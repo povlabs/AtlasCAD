@@ -73,6 +73,8 @@ AtlasCAD is a professional native iPadOS app for mechanical parametric CAD, inte
 - Automatic recovery after interruption
 - Corruption detection and protection, with the last good version preserved
 - STEP import and export for exact geometry
+  - **Import today.** An empty part takes one exact solid from a STEP file of up to 32 MiB, in millimetres whatever the unit of the file. It becomes step 1, without editable history. Sketches can be placed on its flat faces.
+  - **Limits.** Files with several solids, only a mesh, no length unit, or loose geometry that belongs to the model are refused with a reason. Annotations, colours, names and the history of the other program are not imported. Coplanar faces are not merged in such a part, so a flush addition can show a seam. The original STEP file is not kept.
 - STL import and export for mesh interchange. Imported STL stays mesh data unless a separately approved conversion exists.
 - FreeCAD interoperability where feasible. The achievable level is unknown until evaluated. STEP exchange is the expected baseline, and native feature history transfer is not promised.
 

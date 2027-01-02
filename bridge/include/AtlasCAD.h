@@ -24,12 +24,12 @@
  *   element counts, not bytes, except for char buffers.
  *
  * Threads
- *   Calls may come from any thread. Create, open and export run one at a time
+ *   Calls may come from any thread. Create, open, import and export run one at a time
  *   behind an internal lock and can be slow: keep them off the main thread.
  *   Sketch solving, free values and drag sessions share a second lock, so they
  *   never wait for a rebuild.
- *   The caller must ensure that no other call is using a model or a drag session
- *   when it is destroyed.
+ *   The caller must ensure that no other call is using a model, a solid or a drag
+ *   session when it is destroyed.
  */
 
 #include <stdint.h>
@@ -39,7 +39,7 @@ extern "C" {
 #endif
 
 /* Changes whenever this interface changes incompatibly. */
-#define ATLAS_ABI_VERSION 2
+#define ATLAS_ABI_VERSION 4
 
 typedef int32_t atlas_status;
 
@@ -54,6 +54,7 @@ typedef int32_t atlas_status;
 #define ATLAS_ERROR_INTERNAL 8         /* unexpected failure, contained */
 #define ATLAS_ERROR_CONFLICT 9         /* sketch constraints contradict */
 #define ATLAS_ERROR_UNSOLVED 10        /* no usable sketch geometry found */
+#define ATLAS_ERROR_IMPORT 11          /* file refused; the message is one fixed sentence */
 
 /* Capacity that holds any message without needless truncation. */
 #define ATLAS_ERROR_MESSAGE_CAPACITY 512
@@ -73,7 +74,7 @@ typedef struct atlas_model_info {
 uint32_t atlas_abi_version(void);
 
 /*
- * The three calls below take an optional error buffer. If error_message is not
+ * Some calls below take an optional error buffer. If error_message is not
  * NULL and error_capacity is not 0, it always receives a NUL-terminated ASCII
  * diagnostic, truncated to fit, or an empty string on success. It is meant for
  * logs; branch on the status instead. It must not overlap other arguments.
@@ -263,9 +264,11 @@ void atlas_sketch_drag_destroy(atlas_sketch_drag_session *session);
 #define ATLAS_FACE_START 1 /* cap at the start of an extrusion */
 #define ATLAS_FACE_END 2
 #define ATLAS_FACE_SIDE 3 /* swept by one sketch entity */
+#define ATLAS_FACE_IMPORTED 4 /* entity is the face's number in the imported solid */
 
 #define ATLAS_OPERATION_ADD 1
 #define ATLAS_OPERATION_CUT 2
+#define ATLAS_OPERATION_IMPORT 3 /* first feature only */
 
 #define ATLAS_EXTENT_ONE_SIDE 1
 #define ATLAS_EXTENT_SYMMETRIC 2
@@ -275,6 +278,11 @@ void atlas_sketch_drag_destroy(atlas_sketch_drag_session *session);
  * One extruded sketch. Adding goes along the plane normal and cutting against
  * it, unless reversed. A face is named by the feature and sketch entity that
  * made it, so the name survives edits to earlier features.
+ *
+ * An import uses only id and the solid data, which must be the exact bytes that
+ * atlas_solid_copy_data gave. It has no entities, and its other fields are
+ * ignored. Check stored data for damage before passing it on: OCCT can crash on
+ * altered bytes.
  */
 typedef struct atlas_feature {
     uint32_t id; /* unique, not 0 */
@@ -288,6 +296,8 @@ typedef struct atlas_feature {
     uint32_t face_entity;
     uint32_t entity_start; /* range in the shared entity array */
     uint32_t entity_count;
+    const uint8_t *solid_data; /* import only, else NULL */
+    uint64_t solid_size;       /* bytes; import only, else 0 */
 } atlas_feature;
 
 /*
@@ -343,6 +353,31 @@ atlas_status atlas_model_copy_faces(const atlas_model *model,
                                     atlas_face_info *out_faces,
                                     uint64_t capacity);
 
+/* --- Imported solids ------------------------------------------------------ */
+
+/* The exact data of one solid read from a STEP file. Immutable. */
+typedef struct atlas_solid atlas_solid;
+
+/*
+ * Reads the one exact solid of a STEP file from any CAD program, in millimetres
+ * whatever the unit of the file, up to 32 MiB. On success *out_solid receives a
+ * new solid, to be released with atlas_solid_destroy. A refused file gives
+ * ATLAS_ERROR_IMPORT, and *out_solid is unchanged.
+ */
+atlas_status atlas_solid_import_step(const char *path,
+                                     atlas_solid **out_solid,
+                                     char *error_message,
+                                     uint64_t error_capacity);
+
+/* Size in bytes of the data for atlas_feature. */
+atlas_status atlas_solid_get_size(const atlas_solid *solid, uint64_t *out_size);
+atlas_status atlas_solid_copy_data(const atlas_solid *solid,
+                                   uint8_t *out_data,
+                                   uint64_t capacity);
+
+/* Releases a solid. NULL is ignored. Copied data stays valid. */
+void atlas_solid_destroy(atlas_solid *solid);
+
 /* --- Models --------------------------------------------------------------- */
 
 /*
@@ -370,7 +405,7 @@ atlas_status atlas_model_open_step(const char *path,
 /*
  * Writes the exact solid to a new STEP file, then reads it back and checks that
  * it is the same valid solid. The path must not exist; the parent directory must. A file
- * that fails is removed.
+ * that fails, or is larger than 64 MiB, is removed.
  *
  * Use a staging path that no one else writes to and move the file to its final
  * place after ATLAS_OK. This call does not itself publish atomically.

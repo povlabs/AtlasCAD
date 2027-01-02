@@ -97,6 +97,25 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(document.sketchName(nil).suffix(1), "5")
     }
 
+    func testAnImportIsOneRowAndDoesNotCountAsASketch() throws {
+        var document = PartDocument()
+        let solid = document.makeID()
+        document.put(PartFeature(id: solid, imported: ImportedSolid(fileName: "part.step", data: Data([1]))))
+        XCTAssertEqual(document.sketchName(nil).suffix(1), "1")
+        let boss = document.makeID(), cut = document.makeID()
+        document.put(PartFeature(id: boss, plane: .xy, sketch: Sketch()))
+        document.put(PartFeature(id: cut, plane: .xy, sketch: Sketch(), operation: .cut))
+        XCTAssertEqual(document.tree, [
+            .part, .plane(.xz), .plane(.xy), .plane(.yz),
+            .feature(solid), .feature(boss), .sketch(of: boss), .feature(cut), .sketch(of: cut),
+        ])
+        let names = [solid, boss, cut].map { document.featureName($0) ?? "" }
+        XCTAssertEqual(names.map { String($0.suffix(1)) }, ["1", "1", "1"])
+        XCTAssertEqual(Set(names).count, 3)
+        XCTAssertEqual([boss, cut].map { String(document.sketchName($0).suffix(1)) }, ["1", "2"])
+        XCTAssertEqual(document.sketchName(nil).suffix(1), "3")
+    }
+
     // MARK: Planes
 
     func testAPlaneIsSelectedFirstAndSketchedOnSecond() async throws {
@@ -482,7 +501,9 @@ final class WorkspaceTests: XCTestCase {
 
     func testOpeningAPartFrom01LeavesItsFileAlone() async throws {
         let url = library.folder.appendingPathComponent("Old.atlascad")
-        let before = try Demo.flange().encoded()
+        let text = String(decoding: try Demo.flange().encoded(), as: UTF8.self)
+        let before = Data(text.replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : 1").utf8)
+        XCTAssertNotEqual(before, Data(text.utf8))
         try before.write(to: url)
         let model = EditorModel(url: url, library: library)
         await model.open()

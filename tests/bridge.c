@@ -502,6 +502,158 @@ static void test_drawn_part(void)
     CHECK(atlas_base_plane(ATLAS_PLANE_FACE, &frame) == ATLAS_ERROR_INVALID_ARGUMENT);
 }
 
+/* Importing must fail and leave the caller's solid alone. */
+static void rejects_import(const char *path, atlas_status expected, atlas_solid *current)
+{
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "";
+    atlas_solid *slot = current;
+    const atlas_status status = atlas_solid_import_step(path, &slot, message, sizeof message);
+    printf("import rejected: %d %s\n", (int)status, message);
+    CHECK(status == expected);
+    CHECK(slot == current);
+    CHECK(message[0] != '\0');
+}
+
+/* Imports a STEP file, works on it, and exports and imports the result. */
+static void test_imported_part(void)
+{
+    const double box = 24000.0 - 500.0 * PI;
+    const atlas_sketch_entity circle = {1, ATLAS_ENTITY_CIRCLE, 0, 0, {8, 8, 3, 0}};
+    atlas_feature features[2];
+    char message[ATLAS_ERROR_MESSAGE_CAPACITY] = "";
+    atlas_face_info faces[7];
+    atlas_model_info info;
+    atlas_model *model = NULL;
+    atlas_model *kept;
+    atlas_solid *solid = NULL;
+    atlas_solid *again = NULL;
+    uint8_t *data = NULL;
+    uint8_t *second = NULL;
+    uint64_t size = 0, second_size = 0;
+    uint32_t failed = 0, i;
+    double volume = 0;
+
+    CHECK(atlas_model_create_drilled_box(&model, NULL, 0) == ATLAS_OK);
+    CHECK(atlas_model_export_step(model, STAGED, message, sizeof message) == ATLAS_OK);
+    atlas_model_destroy(model);
+    model = NULL;
+    CHECK(atlas_solid_import_step(STAGED, &solid, message, sizeof message) == ATLAS_OK);
+    remove_utf8(STAGED);
+    CHECK(solid != NULL && message[0] == '\0');
+    if (solid == NULL) {
+        return;
+    }
+
+    write_file(BROKEN, "", 0);
+    rejects_import(BROKEN, ATLAS_ERROR_IMPORT, solid);
+    write_file(BROKEN, "plain text", 10);
+    rejects_import(BROKEN, ATLAS_ERROR_IMPORT, solid);
+    rejects_import(BROKEN, ATLAS_ERROR_IMPORT, NULL);
+    remove_utf8(BROKEN);
+    rejects_import(BROKEN, ATLAS_ERROR_IMPORT, solid); /* missing */
+    rejects_import(NULL, ATLAS_ERROR_INVALID_ARGUMENT, solid);
+    CHECK(atlas_solid_import_step(STAGED, NULL, message, sizeof message)
+          == ATLAS_ERROR_INVALID_ARGUMENT);
+
+    CHECK(atlas_solid_get_size(NULL, &size) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_solid_get_size(solid, NULL) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_solid_get_size(solid, &size) == ATLAS_OK);
+    CHECK(size > 0);
+    data = malloc((size_t)size + 1);
+    CHECK(data != NULL);
+    if (data == NULL || size == 0) {
+        free(data);
+        atlas_solid_destroy(solid);
+        return;
+    }
+    data[0] = data[size] = 0x5A;
+    CHECK(atlas_solid_copy_data(NULL, data, size) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_solid_copy_data(solid, NULL, size) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(atlas_solid_copy_data(solid, data, size - 1) == ATLAS_ERROR_BUFFER_TOO_SMALL);
+    CHECK(data[0] == 0x5A);
+    CHECK(atlas_solid_copy_data(solid, data, size) == ATLAS_OK);
+    CHECK(data[size] == 0x5A);
+    atlas_solid_destroy(solid);
+    atlas_solid_destroy(NULL);
+
+    /* The import alone: every face is named by its number in the solid. */
+    memset(features, 0, sizeof features);
+    features[0].id = 3;
+    features[0].operation = ATLAS_OPERATION_IMPORT;
+    features[0].solid_data = data;
+    features[0].solid_size = size;
+    CHECK(atlas_model_build(features, 1, NULL, 0, &model, &failed, message, sizeof message) == ATLAS_OK);
+    CHECK(model != NULL);
+    if (model == NULL) {
+        fprintf(stderr, "build failed: feature %u: %s\n", (unsigned)failed, message);
+        free(data);
+        return;
+    }
+    CHECK(atlas_model_get_info(model, &info) == ATLAS_OK);
+    CHECK(info.face_count == 7 && fabs(info.volume_mm3 - box) <= 1e-6 * box);
+    CHECK(atlas_model_copy_faces(model, faces, 7) == ATLAS_OK);
+    for (i = 0; i < 7 && info.face_count == 7; ++i) {
+        CHECK(faces[i].feature == 3 && faces[i].role == ATLAS_FACE_IMPORTED);
+        CHECK(faces[i].entity >= 1 && faces[i].entity <= 7);
+        if (faces[i].planar && faces[i].frame.normal[2] > 0.999) {
+            features[1].face_entity = faces[i].entity;
+        }
+    }
+    CHECK(features[1].face_entity != 0);
+
+    /* A boss on its top face, exported and imported again. */
+    features[1].id = 4;
+    features[1].operation = ATLAS_OPERATION_ADD;
+    features[1].extent = ATLAS_EXTENT_ONE_SIDE;
+    features[1].distance = 5;
+    features[1].plane = ATLAS_PLANE_FACE;
+    features[1].face_feature = 3;
+    features[1].face_role = ATLAS_FACE_IMPORTED;
+    features[1].entity_count = 1;
+    kept = model;
+    CHECK(atlas_model_build(features, 2, &circle, 1, &model, &failed, message, sizeof message) == ATLAS_OK);
+    if (model != kept) {
+        atlas_model_destroy(kept);
+    }
+    CHECK(atlas_model_get_info(model, &info) == ATLAS_OK);
+    volume = info.volume_mm3;
+    CHECK(fabs(volume - (box + 45 * PI)) <= 1e-6 * box);
+    CHECK(atlas_model_export_step(model, STAGED, message, sizeof message) == ATLAS_OK);
+    CHECK(atlas_solid_import_step(STAGED, &again, message, sizeof message) == ATLAS_OK);
+    remove_utf8(STAGED);
+    CHECK(atlas_solid_get_size(again, &second_size) == ATLAS_OK);
+    second = malloc((size_t)second_size + 1);
+    CHECK(second != NULL);
+    if (second != NULL && atlas_solid_copy_data(again, second, second_size) == ATLAS_OK) {
+        features[0].solid_data = second;
+        features[0].solid_size = second_size;
+        kept = model;
+        CHECK(atlas_model_build(features, 1, NULL, 0, &model, NULL, message, sizeof message) == ATLAS_OK);
+        if (model != kept) {
+            atlas_model_destroy(kept);
+        }
+        CHECK(atlas_model_get_info(model, &info) == ATLAS_OK);
+        CHECK(fabs(info.volume_mm3 - volume) <= 1e-6 * volume);
+    }
+    atlas_solid_destroy(again);
+
+    /* Solid data belongs to an import, and only to an import. */
+    kept = model;
+    features[0].solid_size = 0;
+    CHECK(atlas_model_build(features, 1, NULL, 0, &model, NULL, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    features[0].solid_data = NULL;
+    CHECK(atlas_model_build(features, 1, NULL, 0, &model, NULL, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    features[0].solid_data = data;
+    features[0].solid_size = size;
+    features[1].solid_data = data;
+    features[1].solid_size = size;
+    CHECK(atlas_model_build(features, 2, &circle, 1, &model, NULL, NULL, 0) == ATLAS_ERROR_INVALID_ARGUMENT);
+    CHECK(model == kept);
+    atlas_model_destroy(model);
+    free(data);
+    free(second);
+}
+
 /* A 40 x 30 rectangle with a corner on the origin and free sizes, so a target
  * for the far corner has one answer. The circle is loose. */
 #define DRAG_ENTITIES 5
@@ -875,6 +1027,7 @@ int main(void)
     atlas_model_destroy(reopened);
     remove_utf8(STAGED);
     test_drawn_part();
+    test_imported_part();
     test_drag_session();
     test_free_values();
     test_concurrent_calls();

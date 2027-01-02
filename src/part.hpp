@@ -1,7 +1,8 @@
 #pragma once
 
-// Rebuilds one exact solid from an ordered list of sketched features. Pure: the
-// same input gives the same part, and a failure leaves nothing behind.
+// Rebuilds one exact solid from an ordered list of sketched features, which may
+// start from an imported solid. Pure: the same input gives the same part, and a
+// failure leaves nothing behind.
 
 #include "sketch.hpp"
 
@@ -17,13 +18,14 @@
 namespace atlas {
 
 enum class BasePlane { XY = 1, XZ = 2, YZ = 3, Face = 4 };
-enum class FaceRole { None = 0, StartCap = 1, EndCap = 2, Side = 3 };
+enum class FaceRole { None = 0, StartCap = 1, EndCap = 2, Side = 3, Imported = 4 };
 
 // Says how a face came to be, so that it survives edits to earlier features.
 struct FaceName {
     std::uint32_t feature = 0;
     FaceRole role = FaceRole::None;
-    std::uint32_t entity = 0;  // sketch entity swept into a side, otherwise 0
+    std::uint32_t entity = 0;  // sketch entity swept into a side, or the one-based
+                               // number of an imported face in the stored solid, otherwise 0
 
     bool operator==(const FaceName& o) const {
         return feature == o.feature && role == o.role && entity == o.entity;
@@ -39,7 +41,7 @@ struct Frame {
 Frame frameOn(const gp_Pnt& point, const gp_Dir& normal);
 Frame baseFrame(BasePlane plane);  // not Face
 
-enum class Operation { Add = 1, Cut = 2 };
+enum class Operation { Add = 1, Cut = 2, Import = 3 };  // Import only comes first
 enum class Extent { OneSide = 1, Symmetric = 2, ThroughAll = 3 };  // ThroughAll only cuts
 
 struct Feature {
@@ -53,6 +55,9 @@ struct Feature {
     BasePlane plane;
     FaceName face;  // for BasePlane::Face
     std::vector<Entity> entities;  // solved sketch
+    // Only for Operation::Import, which uses nothing else but the ID: the exact
+    // solid as encodeSolid made it.
+    std::string solid;
 };
 
 struct PartFace {

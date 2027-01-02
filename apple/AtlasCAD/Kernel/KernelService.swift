@@ -24,6 +24,39 @@ final class KernelService: Sendable {
         try await run { try KernelModel.sketchFrame(of: id, in: document) }
     }
 
+    /// Imports a private copy, so that another app cannot change the file while the
+    /// core reads it. `url` may come from the system file picker.
+    func importSTEP(at url: URL) async throws -> ImportedSolid {
+        try await run { [stagingRoot] in
+            let isScoped = url.startAccessingSecurityScopedResource()
+            defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+            let files = FileManager.default
+            let folder = stagingRoot.appendingPathComponent(
+                "AtlasCAD-import-\(UUID().uuidString)", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? files.removeItem(at: folder) }
+
+            // The copy keeps the name, which the part shows.
+            let staged = folder.appendingPathComponent(url.lastPathComponent, isDirectory: false)
+            var refused: NSError?
+            var outcome = Result<Void, Error>.success(())
+            NSFileCoordinator().coordinate(readingItemAt: url, error: &refused) { source in
+                outcome = Result {
+                    // The core has the same limit. This only avoids a huge copy.
+                    let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                    guard size <= 32 << 20 else {
+                        throw KernelError(kind: .stepImport,
+                                          diagnostic: "The STEP file is larger than the 32 MiB limit.")
+                    }
+                    try files.copyItem(at: source, to: staged)
+                }
+            }
+            if let refused { throw refused }
+            try outcome.get()
+            return try KernelModel.importSTEP(at: staged)
+        }
+    }
+
     /// Exports the exact solid, reads the staged file back, then atomically
     /// replaces `target`. A failure leaves an existing file as it was.
     func exportSTEP(_ document: PartDocument, to target: URL) async throws {

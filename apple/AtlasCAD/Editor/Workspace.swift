@@ -14,26 +14,35 @@ enum TreeItem: Hashable {
 
 // Names come from the order of the features and are never stored.
 extension PartDocument {
-    /// The part, Front, Top and Right Plane, then each feature above its sketch.
+    /// The part, Front, Top and Right Plane, then each feature above its sketch. An
+    /// import has no sketch.
     var tree: [TreeItem] {
-        [.part, .plane(.xz), .plane(.xy), .plane(.yz)] + features.flatMap { [.feature($0.id), .sketch(of: $0.id)] }
+        [.part, .plane(.xz), .plane(.xy), .plane(.yz)] + features.flatMap {
+            $0.imported == nil ? [.feature($0.id), .sketch(of: $0.id)] : [.feature($0.id)]
+        }
     }
 
-    /// Bosses and cuts are counted separately, as in Boss-Extrude1 and Cut-Extrude1.
+    /// Imports, bosses and cuts are counted separately, as in Imported1,
+    /// Boss-Extrude1 and Cut-Extrude1.
     func featureName(_ id: UInt32) -> String? {
         guard let index = features.firstIndex(where: { $0.id == id }) else { return nil }
+        if features[index].imported != nil {
+            return String(localized: "Imported\(features[...index].filter { $0.imported != nil }.count)")
+        }
         let operation = features[index].operation
-        let number = features[...index].filter { $0.operation == operation }.count
+        let number = features[...index].filter { $0.imported == nil && $0.operation == operation }.count
         switch operation {
         case .add: return String(localized: "Boss-Extrude\(number)")
         case .cut: return String(localized: "Cut-Extrude\(number)")
         }
     }
 
-    /// A sketch that is not in the document yet gets the next number.
+    /// Counts only features with a sketch. One that is not in the document yet gets
+    /// the next number.
     func sketchName(_ id: UInt32?) -> String {
         let index = features.firstIndex { $0.id == id } ?? features.count
-        return String(localized: "Sketch\(index + 1)")
+        let earlier = features[..<index].filter { $0.imported == nil }.count
+        return String(localized: "Sketch\(earlier + 1)")
     }
 }
 
