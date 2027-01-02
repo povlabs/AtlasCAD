@@ -35,7 +35,7 @@ The first run downloads the source archive to `build/occt.tar.gz` and checks its
 
 For each platform the script checks the following before it replaces an earlier framework:
 
-- exactly the 23 expected OCCT toolkits were built
+- exactly the 26 expected OCCT toolkits were built
 - the library is arm64 for the right platform with a minimum of iOS 17.0
 - the header imports as a C99 module, and every function it declares links
 
@@ -45,7 +45,7 @@ Work happens in a private `build/apple/.staging.*` directory, removed on exit. O
 
 [The Apple workflow](../.github/workflows/apple.yml) runs the steps on this page on a GitHub-hosted Mac, for work without a Mac of our own. It uses the `macos-26` runner with Xcode 26.6 and tests on an iOS 26.5 iPad simulator. Every pull request gets its result as the check `proof`. A pull request into `master` that changes only Markdown files, `.kalfa/` or `.cirak.toml` passes without using a Mac. Every other pull request, every run on `master` and every run started by hand gets the full build, and so does any pull request whose changed files cannot be determined for certain ([D9](DECISIONS.md)). A new push cancels older runs of the same pull request.
 
-To start it by hand, use the Actions tab or `gh workflow run apple.yml`. It type-checks first with [typecheck.sh](../tools/apple/typecheck.sh), then builds the core, an unsigned app with [package-ipa.sh](../tools/apple/package-ipa.sh) and the simulator tests. Only the OCCT source and the compiled OCCT are cached between runs.
+To start it by hand, use the Actions tab or `gh workflow run apple.yml`. It type-checks first with [typecheck.sh](../tools/apple/typecheck.sh), then builds the core, an unsigned app with [package-ipa.sh](../tools/apple/package-ipa.sh) and the simulator tests. The packaging step prints lines that start with `size:`. They give the size of the app executable, and an estimate of what shell, sweep and loft will add once the app uses them. The estimate comes from two small test libraries, so it is not the size of an app. Only the OCCT source and the compiled OCCT are cached between runs.
 
 Only a run started by hand uploads the app, because anyone signed in to GitHub can download it. Download its `AtlasCAD-unsigned-ipa` artifact, delete the artifact from the run page, unzip the file, and install `AtlasCAD.ipa` from Windows with Sideloadly over USB. The iPad needs Developer Mode on, and the developer trusted under Settings, General, VPN & Device Management. With a free Apple ID the app stops opening after 7 days until it is installed again. Sideloadly is a third-party tool that receives the Apple ID credentials.
 

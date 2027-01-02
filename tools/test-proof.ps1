@@ -86,6 +86,8 @@ try {
     )
     Invoke-Native cmake @('--build', $build)
     Invoke-Native ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
+    # CTest hides the output of passing tests, and Debug times mean nothing.
+    if ($Configuration -eq 'Release') { Invoke-Native "$build/atlas_check_benchmark.exe" @() }
     Invoke-Native cmake @(
         "-DPROGRAM=$build/atlas_proof.exe",
         "-DOUTPUT=$artifact",

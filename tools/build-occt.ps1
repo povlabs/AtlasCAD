@@ -105,7 +105,7 @@ Invoke-Native cmake @(
     '-DBUILD_MODULE_ApplicationFramework=OFF',
     '-DBUILD_MODULE_DataExchange=OFF',
     '-DBUILD_MODULE_Draw=OFF',
-    '-DBUILD_ADDITIONAL_TOOLKITS=TKPrim TKBO TKMesh TKDESTEP',
+    '-DBUILD_ADDITIONAL_TOOLKITS=TKPrim TKBO TKBool TKFillet TKOffset TKMesh TKDESTEP',
     '-DUSE_FREETYPE=OFF',
     '-DUSE_TK=OFF',
     '-DUSE_OPENGL=OFF',
@@ -114,7 +114,7 @@ Invoke-Native cmake @(
     '-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON'  # no writes to the user registry
 )
 Invoke-Native cmake @('--build', $BuildDir, '--parallel', "$Jobs",
-    '--target', 'TKDESTEP', 'TKBO', 'TKMesh', 'TKPrim')
+    '--target', 'TKDESTEP', 'TKBO', 'TKBool', 'TKFillet', 'TKOffset', 'TKMesh', 'TKPrim')
 
 # Report the consumer paths from what was produced rather than assuming a layout.
 function Find-OutputDir([string]$Name) {

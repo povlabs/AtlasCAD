@@ -28,12 +28,12 @@ GPL components, and components with an unclear license, get neither "use" nor "a
 
 | Need | Release | Best candidate | License | Last release | iPad support | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Solids, fillet, sweep, loft, STEP](#solids-fillet-sweep-loft-and-step) | 0.1 to 0.5. Sweep and loft are in no release yet. | OCCT | [LGPL-2.1](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/LICENSE_LGPL_21.txt) with an [exception](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/OCCT_LGPL_EXCEPTION.txt) | [8.0.2, 2026-11-22](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2) | In AtlasCAD. Fillet, shell, sweep and loft are not built yet. | **Use** |
+| [Solids, fillet, sweep, loft, STEP](#solids-fillet-sweep-loft-and-step) | 0.1 to 0.5. Sweep and loft are in no release yet. | OCCT | [LGPL-2.1](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/LICENSE_LGPL_21.txt) with an [exception](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/OCCT_LGPL_EXCEPTION.txt) | [8.0.2, 2026-11-22](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2) | In AtlasCAD. The libraries for fillet, shell, sweep and loft are built. The app has no command for them yet. | **Use** |
 | [Sketch solver](#sketch-solver) | 0.1 and 0.2 | PlaneGCS, from FreeCAD | [LGPL-2.1-or-later](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/App/planegcs/GCS.h) | [26.3, 2026-12-03](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3) | In AtlasCAD | **Use** |
 | [Hole and thread sizes](#hole-and-thread-sizes) | 0.3 | FreeCAD's data tables | [LGPL-2.1-or-later](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/PartDesign/App/FeatureHole.cpp) | [26.3, 2026-12-03](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3) | Portable, plain data *(not checked)* | **Adapt** |
 | [Trim and intersection](#trim-and-intersection) | 0.2 | OCCT `Geom2dAPI_InterCurveCurve` | LGPL-2.1 with the same exception | [8.0.2, 2026-11-22](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2) | In AtlasCAD's build, but not called yet | **Use** |
 | [Assembly solver](#assembly-solver) | None. Phase 8, needs approval. | OndselSolver | [LGPL-2.1](https://github.com/FreeCAD/OndselSolver/blob/4be80eef02a3486cda0d78f3ccbb308d207a9639/LICENSE) | None. Last commit [2026-09-19](https://github.com/FreeCAD/OndselSolver/commit/4be80eef02a3486cda0d78f3ccbb308d207a9639) | Portable *(not checked)* | **Use** |
-| [Sketch offset](#sketch-offset-linked-to-its-source) | 0.2 | OCCT `BRepOffsetAPI_MakeOffset` | LGPL-2.1 with the same exception | [8.0.2, 2026-11-22](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2) | Portable, its library is not built yet *(not checked)* | **Use** |
+| [Sketch offset](#sketch-offset-linked-to-its-source) | 0.2 | OCCT `BRepOffsetAPI_MakeOffset` | LGPL-2.1 with the same exception | [8.0.2, 2026-11-22](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2) | Portable, its library is built. The class is not used yet *(not checked)* | **Use** |
 | [Equations and global variables](#equations-and-global-variables) | 0.4, as "named values" | muParser | [BSD text with two conditions](https://github.com/beltoforion/muparser/blob/v2.4.0/LICENSE) | [2.4.0, 2027-01-01](https://github.com/beltoforion/muparser/releases/tag/v2.4.0) | Portable *(not checked)* | **Use** |
 | [3MF export](#3mf-export) | 0.5 | lib3mf | [BSD text with two conditions](https://github.com/3MFConsortium/lib3mf/blob/v2.5.0/LICENSE) | [2.5.0, 2026-02-24](https://github.com/3MFConsortium/lib3mf/releases/tag/v2.5.0) | Portable *(not checked)* | **Use** |
 | [Standard parts](#standard-parts) | None named | BOLTS data files | LGPL-2.1+ in [each file used](https://github.com/boltsparts/boltsparts/blob/5c83300a57761f70db87f50c9a1f647c7278a4c2/data/hex.blt). The code is GPL. | None in the current repository. Last commit [2022-11-17](https://github.com/boltsparts/boltsparts/commit/5c83300a57761f70db87f50c9a1f647c7278a4c2) | Portable, plain data *(not checked)* | **Adapt** |
@@ -47,17 +47,17 @@ GPL components, and components with an unclear license, get neither "use" nor "a
 
 **Use OCCT.** It is already the kernel. The [tests in #4](https://github.com/povlabs/AtlasCAD/issues/4#issuecomment-8290950750) ran 1,662 cases on Windows and recommend keeping it, with extra checks on every result. Shell was the weakest tool.
 
-AtlasCAD builds only part of OCCT. The [iPad script](../../tools/apple/build-core.sh) and the [Windows script](../../tools/build-occt.ps1) ask for `TKPrim`, `TKBO`, `TKMesh`, `TKDESTEP` and what these need.
+AtlasCAD builds only part of OCCT. The [iPad script](../../tools/apple/build-core.sh) and the [Windows script](../../tools/build-occt.ps1) ask for `TKPrim`, `TKBO`, `TKBool`, `TKFillet`, `TKOffset`, `TKMesh`, `TKDESTEP` and what these need.
 
 | Feature | OCCT library | Built today |
 | --- | --- | --- |
 | Extrude, revolve, Boolean, STEP | `TKPrim`, `TKBO`, `TKDESTEP` | Yes |
-| Fillet, chamfer | `TKFillet`, which [needs `TKBool`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKFillet/EXTERNLIB.cmake) | No |
-| Shell, sweep, loft | `TKOffset`, which [needs `TKFillet` and `TKBool`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKOffset/EXTERNLIB.cmake) | No |
+| Fillet, chamfer | `TKFillet`, which [needs `TKBool`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKFillet/EXTERNLIB.cmake) | Yes, not used yet |
+| Shell, sweep, loft | `TKOffset`, which [needs `TKFillet` and `TKBool`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKOffset/EXTERNLIB.cmake) | Yes, in the core with [result checks](../../src/checked.hpp). No command in the app yet |
 
 **Other candidates.** None was searched for here, because #4 already settled the kernel.
 
-**Check before adopting the missing libraries:** app size, build time and speed on the iPad. All three are *(not checked)*.
+**Check before the app uses these libraries:** app size, build time and speed on the iPad. All three are *(not checked)*.
 
 ### Sketch solver
 
@@ -260,7 +260,7 @@ The app targets iPadOS 17.0, so all of these are available except Pencil squeeze
 
 ## Not checked
 
-- **iPad.** No new component was built for iOS or run on an iPad. This covers muParser, lib3mf, OndselSolver, every Swift package and the OCCT libraries that are not built yet. Added app size is also unknown.
+- **iPad.** No new component was built for iOS or run on an iPad. This covers muParser, lib3mf, OndselSolver and every Swift package. The OCCT libraries for fillet, shell, sweep and loft are in the iPad build, but have not run on an iPad. Added app size is also unknown.
 - **OCCT calls.** Offset, 2D intersection and hidden lines were read in the headers only.
 - **One offset value for a whole chain** in PlaneGCS.
 - **Sizes.** No hole, thread, screw, nut, washer or bearing value was compared with a standard.

@@ -29,7 +29,8 @@ endif()
 
 # Direct link dependencies only; transitive toolkits are resolved by OCCT's DLLs.
 set(atlas_occt_toolkits
-  TKDESTEP TKXSBase TKMesh TKShHealing TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKMath TKernel)
+  TKDESTEP TKXSBase TKMesh TKOffset TKFillet TKShHealing TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKG2d
+  TKMath TKernel)
 
 set(atlas_occt_libraries "")
 foreach(toolkit IN LISTS atlas_occt_toolkits)
@@ -58,7 +59,7 @@ else()
 endif()
 
 include(cmake/solver.cmake)
-add_library(atlas_core STATIC src/fixture.cpp src/mesh.cpp src/part.cpp src/step.cpp
+add_library(atlas_core STATIC src/checked.cpp src/fixture.cpp src/mesh.cpp src/part.cpp src/step.cpp
   ${ATLAS_SOLVER_OBJECTS})
 target_include_directories(atlas_core PUBLIC src)
 target_link_libraries(atlas_core PUBLIC atlas_occt)
@@ -74,6 +75,9 @@ target_link_libraries(atlas_proof PRIVATE atlas_core)
 add_executable(atlas_drag_benchmark tools/drag-benchmark.cpp)
 target_link_libraries(atlas_drag_benchmark PRIVATE atlas_core)
 
+add_executable(atlas_check_benchmark tools/check-benchmark.cpp)
+target_link_libraries(atlas_check_benchmark PRIVATE atlas_core)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(atlas_smoke tests/smoke.cpp)
@@ -84,7 +88,7 @@ if(BUILD_TESTING)
     add_executable(atlas_${check}_test tests/${check}.cpp)
     target_link_libraries(atlas_${check}_test PRIVATE atlas_core)
   endforeach()
-  foreach(check sketch part)
+  foreach(check sketch part checked flange)
     add_executable(atlas_${check}_test tests/${check}.cpp)
     target_link_libraries(atlas_${check}_test PRIVATE atlas_core)
   endforeach()
@@ -100,6 +104,8 @@ if(BUILD_TESTING)
   add_test(NAME fixture COMMAND atlas_fixture_test)
   add_test(NAME sketch COMMAND atlas_sketch_test)
   add_test(NAME part COMMAND atlas_part_test "${CMAKE_CURRENT_BINARY_DIR}")
+  add_test(NAME checked COMMAND atlas_checked_test)
+  add_test(NAME flange COMMAND atlas_flange_test)
   add_test(NAME mesh COMMAND atlas_mesh_test)
   add_test(NAME step COMMAND atlas_step_test "${CMAKE_CURRENT_BINARY_DIR}")
   add_test(NAME pipeline COMMAND "${CMAKE_COMMAND}"
@@ -109,12 +115,16 @@ if(BUILD_TESTING)
   add_test(NAME drag_benchmark COMMAND "${CMAKE_COMMAND}"
     "-DPROGRAM=$<TARGET_FILE:atlas_drag_benchmark>" "-DFRAMES=$<IF:$<CONFIG:Debug>,1,3>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/drag-benchmark.cmake")
+  add_test(NAME check_benchmark COMMAND "${CMAKE_COMMAND}"
+    "-DPROGRAM=$<TARGET_FILE:atlas_check_benchmark>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-benchmark.cmake")
   add_test(NAME bridge COMMAND atlas_bridge_test
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bridge-test")
-  set_tests_properties(occt_smoke fixture sketch part mesh step bridge PROPERTIES TIMEOUT 60)
-  set_tests_properties(pipeline drag_benchmark PROPERTIES TIMEOUT 300)
+  set_tests_properties(occt_smoke fixture sketch part flange mesh step bridge PROPERTIES TIMEOUT 60)
+  set_tests_properties(pipeline drag_benchmark checked check_benchmark PROPERTIES TIMEOUT 300)
   if(WIN32)
-    set_property(TEST occt_smoke fixture sketch part mesh step pipeline drag_benchmark bridge PROPERTY
+    set_property(TEST occt_smoke fixture sketch part checked flange mesh step pipeline drag_benchmark
+      check_benchmark bridge PROPERTY
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OCCT_BIN_DIR}")
   endif()
 endif()

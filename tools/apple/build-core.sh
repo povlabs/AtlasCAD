@@ -22,10 +22,11 @@ readonly ARCHIVE_SHA256=bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d
 readonly URL="https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/$COMMIT"
 readonly IOS_MIN=17.0
 
-# The complete static closure of TKDESTEP, TKBO, TKMesh and TKPrim.
-readonly TOOLKITS='TKBO TKBRep TKCAF TKCDF TKDE TKDESTEP TKG2d TKG3d TKGeomAlgo
-TKGeomBase TKHLR TKLCAF TKMath TKMesh TKPrim TKService TKShHealing TKTopAlgo
-TKV3d TKVCAF TKXCAF TKXSBase TKernel'
+# The complete static closure of TKDESTEP, TKBO, TKBool, TKFillet, TKOffset,
+# TKMesh and TKPrim.
+readonly TOOLKITS='TKBO TKBRep TKBool TKCAF TKCDF TKDE TKDESTEP TKFillet TKG2d
+TKG3d TKGeomAlgo TKGeomBase TKHLR TKLCAF TKMath TKMesh TKOffset TKPrim TKService
+TKShHealing TKTopAlgo TKV3d TKVCAF TKXCAF TKXSBase TKernel'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 readonly ROOT
@@ -150,12 +151,12 @@ build_platform() {  # SDK name, platform number, platform name, target triple
     -DBUILD_MODULE_ApplicationFramework=OFF \
     -DBUILD_MODULE_DataExchange=OFF \
     -DBUILD_MODULE_Draw=OFF \
-    '-DBUILD_ADDITIONAL_TOOLKITS=TKPrim TKBO TKMesh TKDESTEP' \
+    '-DBUILD_ADDITIONAL_TOOLKITS=TKPrim TKBO TKBool TKFillet TKOffset TKMesh TKDESTEP' \
     -DUSE_FREETYPE=OFF \
     -DUSE_TK=OFF \
     -DUSE_TBB=OFF \
     -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON
-  cmake --build "$occt" --parallel "$jobs" --target TKDESTEP TKBO TKMesh TKPrim
+  cmake --build "$occt" --parallel "$jobs" --target TKDESTEP TKBO TKBool TKFillet TKOffset TKMesh TKPrim
 
   found="$(find "$occt" -type f -name 'libTK*.a' -exec basename {} .a \; | sed 's/^lib//' | LC_ALL=C sort)"
   expected="$(printf '%s\n' $TOOLKITS | LC_ALL=C sort)"
