@@ -21,6 +21,8 @@ Build a parametric CAD app for iPadOS and macOS that combines the mechanical eng
 
 ## Research
 
+The [component list](research/components.md) says, for each need of the coming releases, what we can use instead of writing our own ([#21](https://github.com/povlabs/AtlasCAD/issues/21)).
+
 | Project | Potential use | Issue |
 | --- | --- | --- |
 | [FreeCAD](https://github.com/FreeCAD/FreeCAD) | Stable references and solid tools. Its solver is already used. | [#3](https://github.com/povlabs/AtlasCAD/issues/3) |
