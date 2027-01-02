@@ -258,21 +258,34 @@ final class WorkspaceTests: XCTestCase {
 
     // MARK: Sketch commands
 
-    func testAShortDimensionTextIsAFingertipWide() throws {
-        let frame = try XCTUnwrap(KernelModel.basePlane(.xy))
-        var sketch = Sketch()
-        let line = try XCTUnwrap(sketch.addLine(from: Snap(position: SIMD2(-2.5, 0)), to: Snap(position: SIMD2(2.5, 0))))
-        let size = sketch.setDimension(.distance, .curve(line), .curve(line), to: 5)
-        let overlay = SketchOverlay(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
-        overlay.camera.face(frame)
-        overlay.sketch = SketchDisplay(frame: frame, sketch: sketch, grid: 1)
+    /// The text of a dimension must not take the taps meant for its line.
+    func testATapOnAShortDimensionedLineSelectsTheLine() async throws {
+        let model = try await openEmpty()
+        let viewport = try XCTUnwrap(model.viewport)
+        viewport.view.frame = CGRect(x: 0, y: 0, width: 600, height: 600)
+        let overlay = viewport.overlay
+        overlay.frame = viewport.view.bounds
+        model.newSketch(on: .xy)
+        draw(model, .line, SIMD2(10, 10), SIMD2(15, 10))
+        model.edit { try $0.acceptOffers() }
+        model.edit { $0.tool = .select }
+        let session = try XCTUnwrap(model.session)
+        let line = try XCTUnwrap(session.sketch.entities.first).id
+        let length = try XCTUnwrap(session.sketch.constraints.first { $0.kind == .distance })
+        XCTAssertEqual(length.value, 5, accuracy: 1e-9)
+        // Texts can be tapped where they were last drawn.
         _ = UIGraphicsImageRenderer(bounds: overlay.bounds).image { _ in overlay.draw(overlay.bounds) }
         let text = try XCTUnwrap(overlay.labels.first).frame
-        XCTAssertLessThan(text.width, 44)
-        for (x, y) in [(0.0, 0.0), (21, 0), (-21, 0), (0, 21), (0, -21), (21, 21), (-21, -21)] {
-            XCTAssertEqual(overlay.constraint(at: CGPoint(x: text.midX + x, y: text.midY + y)), size)
-        }
-        XCTAssertNil(overlay.constraint(at: CGPoint(x: text.midX, y: text.midY - 40)))
+
+        let middle = try XCTUnwrap(viewport.camera.project(session.frame.world(SIMD2(12.5, 10)),
+                                                           viewport: overlay.bounds.size))
+        viewport.onSketchTap?(middle)
+        XCTAssertEqual(model.session?.selection, [.curve(line)])
+        XCTAssertNil(model.request)
+
+        // The text itself still opens the number editor.
+        viewport.onSketchTap?(CGPoint(x: text.midX, y: text.midY))
+        guard case .constraint(length.id)? = model.request else { return XCTFail("no number editor") }
     }
 
     func testSmartDimensionSizesTheSelection() async throws {

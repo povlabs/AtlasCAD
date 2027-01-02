@@ -495,8 +495,8 @@ final class EditorModel: ObservableObject {
     }
 
     private func sketchTap(at point: CGPoint) {
-        if let constraint = viewport?.overlay.constraint(at: point) {
-            request = .constraint(constraint)
+        if let label = viewport?.overlay.labels.first(where: { $0.frame.insetBy(dx: -8, dy: -8).contains(point) }) {
+            request = .constraint(label.constraint)
             return
         }
         guard let (p, reach) = place(point) else { return }
