@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// The part as a tree. A plane is selected, a feature or sketch is edited. An
-/// import has nothing to edit, so its row only offers to delete it.
+/// The part as a tree. A plane or an unused sketch is selected, a feature or its
+/// sketch is edited. An import has nothing to edit, so its row only offers to
+/// delete it.
 struct FeatureManager: View {
     @ObservedObject var model: EditorModel
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.isChoosingPlane {
+            if let choice = model.choice {
                 HStack(spacing: 8) {
-                    Text("Select a plane or a flat face").font(.subheadline)
+                    Text(verbatim: choice.prompt).font(.subheadline)
                     Spacer(minLength: 0)
                     Button("Cancel") { model.cancelPlaneChoice() }.buttonStyle(CommandStyle())
                 }
@@ -44,11 +45,31 @@ struct FeatureManager: View {
                 featureRow(id)
             }
         case .sketch(let id):
-            button(action: { model.editSketch(of: id) }) {
-                label(model.document.sketchName(id), indent: 2) {
-                    Image(systemName: "pencil.and.outline").foregroundStyle(Color.brand)
-                }
+            button(action: { model.editSketch(of: id) }) { sketchLabel(id, indent: 2) }
+        case .unusedSketch(let id):
+            unusedSketchRow(id)
+        }
+    }
+
+    private func sketchLabel(_ id: UInt32, indent: Int) -> some View {
+        label(model.document.sketchName(id), indent: indent) {
+            Image(systemName: "pencil.and.outline").foregroundStyle(Color.brand)
+        }
+    }
+
+    /// What can be done with the sketch appears under its row once it is selected.
+    @ViewBuilder private func unusedSketchRow(_ id: UInt32) -> some View {
+        let isSelected = model.selectedSketch == id
+        button(isLit: isSelected, action: { model.selectSketch(id) }) { sketchLabel(id, indent: 1) }
+        if isSelected {
+            HStack(spacing: 8) {
+                Button("Edit Sketch") { model.editSketch(of: id) }
+                Button("Delete", role: .destructive) { model.deleteSketch(id) }
             }
+            .buttonStyle(CommandStyle(isFramed: true, fillsWidth: true))
+            .disabled(!model.isIdle)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
         }
     }
 

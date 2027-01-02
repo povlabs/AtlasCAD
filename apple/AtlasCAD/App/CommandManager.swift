@@ -143,10 +143,14 @@ struct CommandManager: View {
     }
 
     @ViewBuilder private var evaluation: some View {
-        reading("Part size", model.mesh.map { mesh in
-            [mesh.size.x, mesh.size.y, mesh.size.z].map(Measure.text).joined(separator: " × ") + " mm"
-        })
-        reading("Volume", model.mesh.map { "\($0.volume.formatted(.number.precision(.fractionLength(1)))) mm³" })
+        if let message = model.noSolidMessage {
+            Text(verbatim: message).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 10)
+        } else {
+            reading("Part size", model.mesh.map { mesh in
+                [mesh.size.x, mesh.size.y, mesh.size.z].map(Measure.text).joined(separator: " × ") + " mm"
+            })
+            reading("Volume", model.mesh.map { "\($0.volume.formatted(.number.precision(.fractionLength(1)))) mm³" })
+        }
         CommandButton(title: "Measure performance", isWide: true, action: { model.startMeasurement() }) {
             Image(systemName: "speedometer")
         }

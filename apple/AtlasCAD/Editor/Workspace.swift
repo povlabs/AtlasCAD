@@ -10,16 +10,20 @@ enum TreeItem: Hashable {
     case feature(UInt32)
     /// The sketch that this feature owns.
     case sketch(of: UInt32)
+    /// A sketch that no feature uses yet.
+    case unusedSketch(UInt32)
 }
 
-// Names come from the order of the features and are never stored.
+// Names come from the order of the features and sketches and are never stored.
 extension PartDocument {
-    /// The part, Front, Top and Right Plane, then each feature above its sketch. An
-    /// import has no sketch.
+    /// The part, Front, Top and Right Plane, then each feature above its sketch, then
+    /// the unused sketches. An import has no sketch.
     var tree: [TreeItem] {
-        [.part, .plane(.xz), .plane(.xy), .plane(.yz)] + features.flatMap {
-            $0.imported == nil ? [.feature($0.id), .sketch(of: $0.id)] : [.feature($0.id)]
+        let planes: [TreeItem] = [.part, .plane(.xz), .plane(.xy), .plane(.yz)]
+        let steps = features.flatMap { feature -> [TreeItem] in
+            feature.imported == nil ? [.feature(feature.id), .sketch(of: feature.id)] : [.feature(feature.id)]
         }
+        return planes + steps + sketches.map { .unusedSketch($0.id) }
     }
 
     /// Imports, bosses and cuts are counted separately, as in Imported1,
@@ -37,11 +41,13 @@ extension PartDocument {
         }
     }
 
-    /// Counts only features with a sketch. One that is not in the document yet gets
-    /// the next number.
+    /// Counts the sketches of features and the unused ones in the order of their IDs,
+    /// which is the order they were made in. So extruding one renames none. A sketch
+    /// that is not in the document yet gets the next number.
     func sketchName(_ id: UInt32?) -> String {
-        let index = features.firstIndex { $0.id == id } ?? features.count
-        let earlier = features[..<index].filter { $0.imported == nil }.count
+        let ids = features.filter { $0.imported == nil }.map(\.id) + sketches.map(\.id)
+        var earlier = ids.count
+        if let id, ids.contains(id) { earlier = ids.filter { $0 < id }.count }
         return String(localized: "Sketch\(earlier + 1)")
     }
 }

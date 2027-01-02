@@ -8,11 +8,14 @@ struct KernelError: LocalizedError, Equatable {
         case invalidArgument, bufferTooSmall, pathExists, stepWrite, stepRead, stepImport
         case geometry, outOfMemory, internalFailure
         case incompatibleLibrary, invalidMesh, publish
+        /// The part has no features.
+        case noSolid
     }
 
     let kind: Kind
     let diagnostic: String
-    /// The feature that could not be rebuilt, if the failure belongs to one.
+    /// The feature that could not be rebuilt, or the unused sketch whose plane is
+    /// gone, if the failure belongs to one.
     var feature: UInt32?
 
     var errorDescription: String? {
@@ -20,9 +23,12 @@ struct KernelError: LocalizedError, Equatable {
         case .stepRead: return String(localized: "The STEP file could not be read. It may be missing or damaged.")
         // The core explains modelling failures and refused imports in a fixed set of sentences.
         case .geometry, .stepImport: return Bundle.main.localizedString(forKey: diagnostic, value: diagnostic, table: nil)
-        case .stepWrite: return String(localized: "The STEP file could not be written and verified.")
+        case .stepWrite:
+            return String(localized: "The STEP file was not saved, because it could not be written or did not match the part when checked. An earlier STEP file was left as it was.")
         case .pathExists: return String(localized: "The export was stopped because the staging file already exists.")
-        case .publish: return String(localized: "The verified STEP file could not be moved into place.")
+        case .publish:
+            return String(localized: "The STEP file was checked but could not be saved next to the part. An earlier STEP file was left as it was.")
+        case .noSolid: return String(localized: "The part has no solid yet.")
         case .outOfMemory: return String(localized: "There is not enough memory to finish.")
         case .invalidMesh: return String(localized: "The display mesh is not usable.")
         case .incompatibleLibrary: return String(localized: "The geometry core does not match this app.")
@@ -63,15 +69,22 @@ final class KernelModel {
         }
     }
 
-    /// The sketch plane of a feature, on the solid that the features before it make.
+    /// The sketch plane of a feature, on the solid that the features before it make,
+    /// or of an unused sketch, on the finished solid.
     static func sketchFrame(of id: UInt32, in document: PartDocument) throws -> PlaneFrame {
-        guard let index = document.features.firstIndex(where: { $0.id == id }) else {
-            throw KernelError(kind: .invalidArgument, diagnostic: "unknown feature")
+        let steps: [PartFeature]
+        if let index = document.features.firstIndex(where: { $0.id == id }) {
+            steps = Array(document.features[...index])
+        } else if let unused = document.unusedSketch(id) {
+            // The core places the last entry without building it.
+            steps = document.features + [PartFeature(id: id, plane: unused.plane, sketch: unused.sketch)]
+        } else {
+            throw KernelError(kind: .invalidArgument, diagnostic: "unknown feature or sketch")
         }
         var failed: UInt32 = 0
         var frame = atlas_frame()
         try naming(&failed) { failed in
-            try lowering(Array(document.features[...index])) { features, entities in
+            try lowering(steps) { features, entities in
                 try check { message, capacity in
                     atlas_feature_frame(features, UInt64(features.count), entities, UInt64(entities.count),
                                         &frame, failed, message, capacity)
@@ -79,6 +92,19 @@ final class KernelModel {
             }
         }
         return PlaneFrame(frame)
+    }
+
+    /// The planes of all unused sketches by sketch ID. Fails if one has lost its face.
+    static func unusedSketchFrames(in document: PartDocument) throws -> [UInt32: PlaneFrame] {
+        var frames: [UInt32: PlaneFrame] = [:]
+        // Each lookup rebuilds the part, so sketches on one plane share it.
+        var known: [SketchPlane: PlaneFrame] = [:]
+        for unused in document.sketches {
+            let frame = try known[unused.plane] ?? sketchFrame(of: unused.id, in: document)
+            known[unused.plane] = frame
+            frames[unused.id] = frame
+        }
+        return frames
     }
 
     private static func naming<Value>(

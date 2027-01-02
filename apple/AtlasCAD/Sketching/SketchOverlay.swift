@@ -14,10 +14,36 @@ struct SketchDisplay: Equatable {
     var snap: SIMD2<Double>?
 }
 
+/// An unused sketch of the part, shown while no sketch is edited.
+struct FinishedSketch: Equatable {
+    let id: UInt32
+    var frame: PlaneFrame
+    var sketch: Sketch
+    var isSelected: Bool
+}
+
+extension Sketch {
+    /// World corners of the rectangle around all curves. Empty without curves.
+    func corners(on frame: PlaneFrame) -> [SIMD3<Double>] {
+        let ends = entities.flatMap { entity -> [SIMD2<Double>] in
+            switch entity.shape {
+            case .line(let start, let end): return [start, end]
+            case .circle(let center, let radius): return [center - SIMD2(radius, radius), center + SIMD2(radius, radius)]
+            }
+        }
+        guard let first = ends.first else { return [] }
+        let low = ends.reduce(first) { simd_min($0, $1) }, high = ends.reduce(first) { simd_max($0, $1) }
+        return [low, SIMD2(high.x, low.y), high, SIMD2(low.x, high.y)].map { frame.world($0) }
+    }
+}
+
 /// Draws axes and sketches over the 3D view. Passes every touch through.
 final class SketchOverlay: UIView {
     var camera = OrbitCamera(radius: 40) { didSet { if camera != oldValue { setNeedsDisplay() } } }
     var sketch: SketchDisplay? { didSet { if sketch != oldValue { setNeedsDisplay() } } }
+    /// Unused sketches drawn outside sketch mode. Apart from `sketch`, which decides
+    /// what a tap means.
+    var finished: [FinishedSketch] = [] { didSet { if finished != oldValue { setNeedsDisplay() } } }
     /// Dimension texts as last drawn, for hit testing.
     private(set) var labels: [(constraint: UInt32, frame: CGRect)] = []
 
@@ -46,7 +72,18 @@ final class SketchOverlay: UIView {
         context.setLineJoin(.round)
         if let sketch { drawGrid(sketch, context, scale) }
         drawAxes(context, scale)
+        for sketch in finished { draw(sketch, context) }
         if let sketch { draw(sketch, context, scale) }
+    }
+
+    /// Only the curves, without grid, points and sizes.
+    private func draw(_ finished: FinishedSketch, _ context: CGContext) {
+        let color = finished.isSelected ? UIColor.systemOrange : .adaptive(.darkGray, .lightGray)
+        for entity in finished.sketch.entities {
+            context.setLineDash(phase: 0, lengths: entity.isConstruction ? [7, 5] : [])
+            stroke(outline(entity.shape, finished.frame), color, finished.isSelected ? 3.5 : 2, context)
+        }
+        context.setLineDash(phase: 0, lengths: [])
     }
 
     private func drawAxes(_ context: CGContext, _ scale: Double) {
