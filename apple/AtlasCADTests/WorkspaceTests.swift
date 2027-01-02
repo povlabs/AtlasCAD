@@ -354,7 +354,9 @@ final class WorkspaceTests: XCTestCase {
             XCTAssertEqual(model.draft?.feature.operation, operation)
             XCTAssertEqual(model.draft?.feature.extent, operation == .cut ? .throughAll : .oneSide)
             try await settle(model) { model.draft?.isChecked == true }
-            let volume = operation == .cut ? (40.0 * 30 - 30 * 20) * 20 : 30.0 * 20 * 10
+            let bossVolume: Double = 30 * 20 * 10
+            let cutVolume: Double = (40 * 30 - 30 * 20) * 20
+            let volume: Double = operation == .cut ? cutVolume : bossVolume
             XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume, accuracy: 0.01)
             XCTAssertEqual(model.viewport?.overlay.finished, [])  // the settings show it
             model.cancelDraft()
