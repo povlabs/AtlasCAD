@@ -4,6 +4,7 @@
 // the sketch plane. Holds no OCCT or solver types.
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -55,10 +56,19 @@ struct Drag {
     double x, y;
 };
 
+// What can still move on an entity, as bits.
+enum FreePart : std::uint32_t {
+    FreeStart = 1,
+    FreeEnd = 2,
+    FreeCenter = 4,
+    FreeRadius = 8,
+};
+
 struct SketchSolution {
     std::vector<Entity> entities;  // same order as the input
     int degreesOfFreedom;                  // -1 after a drag, which skips the diagnosis
     std::vector<std::uint32_t> redundant;  // satisfied, but already implied
+    std::vector<std::uint32_t> free;  // FreePart bits per entity, input order; empty after a drag
 };
 
 // Constraints that cannot hold together.
@@ -74,6 +84,29 @@ struct SketchConflict : std::runtime_error {
 SketchSolution solveSketch(const std::vector<Entity>& entities,
                            const std::vector<SketchConstraint>& constraints,
                            const std::optional<Drag>& drag = std::nullopt);
+
+// Pulls one point of one sketch through many targets. Every move gives what
+// solveSketch gives with that drag on the last good geometry, but the solver is
+// built once and kept. Copies its input. Not safe for concurrent use.
+class SketchDrag {
+public:
+    // Throws std::invalid_argument, SketchConflict or std::runtime_error.
+    SketchDrag(const std::vector<Entity>& entities,
+               const std::vector<SketchConstraint>& constraints,
+               Reference point);
+    ~SketchDrag();
+    SketchDrag(const SketchDrag&) = delete;
+    SketchDrag& operator=(const SketchDrag&) = delete;
+
+    // All entities in input order. If it throws, entities() is unchanged.
+    const std::vector<Entity>& moveTo(double x, double y);
+    // The last good geometry; the input before the first move.
+    const std::vector<Entity>& entities() const;
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
 
 // Checks IDs, kinds and finite, non-degenerate geometry.
 void validateEntities(const std::vector<Entity>& entities);

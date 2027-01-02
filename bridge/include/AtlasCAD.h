@@ -26,8 +26,10 @@
  * Threads
  *   Calls may come from any thread. Create, open and export run one at a time
  *   behind an internal lock and can be slow: keep them off the main thread.
- *   The caller must ensure that no other call is using a model when it is
- *   destroyed.
+ *   Sketch solving, free values and drag sessions share a second lock, so they
+ *   never wait for a rebuild.
+ *   The caller must ensure that no other call is using a model or a drag session
+ *   when it is destroyed.
  */
 
 #include <stdint.h>
@@ -156,6 +158,99 @@ atlas_status atlas_sketch_solve(const atlas_sketch_entity *entities,
                                 atlas_sketch_result *out_result,
                                 char *error_message,
                                 uint64_t error_capacity);
+
+/* What can still move on an entity, as bits. */
+#define ATLAS_FREE_START 1  /* line */
+#define ATLAS_FREE_END 2    /* line */
+#define ATLAS_FREE_CENTER 4 /* circle */
+#define ATLAS_FREE_RADIUS 8 /* circle */
+
+/*
+ * As atlas_sketch_solve without a drag, and also fills out_free with
+ * ATLAS_FREE_* bits for each entity, in input order. 0 means that nothing on the
+ * entity can move. A point is free if it can move in any direction. Some bit is
+ * set exactly when degrees_of_freedom is above 0.
+ *
+ * Freedom is judged from very small movements, so a point at the end of its
+ * travel can count as fixed.
+ *
+ * Ownership  The caller owns every buffer. Nothing is kept after the call.
+ *            out_free must not overlap another buffer. free_capacity counts
+ *            elements and must be at least entity_count; further elements are
+ *            left alone.
+ * Lifetime   The bits describe the constraints, not one position. They stay
+ *            valid while atlas_sketch_drag_move moves the sketch. Any other
+ *            change to the sketch needs a new call.
+ * Threads    Calls may come from any thread, also during a drag.
+ *
+ * On failure out_free is unchanged, also for ATLAS_ERROR_CONFLICT, which reports
+ * the contradicting constraints as atlas_sketch_solve does.
+ */
+atlas_status atlas_sketch_analyze(const atlas_sketch_entity *entities,
+                                  uint64_t entity_count,
+                                  const atlas_sketch_constraint *constraints,
+                                  uint64_t constraint_count,
+                                  atlas_sketch_entity *out_entities,
+                                  uint32_t *out_free,
+                                  uint64_t free_capacity,
+                                  uint32_t *out_constraint_ids,
+                                  atlas_sketch_result *out_result,
+                                  char *error_message,
+                                  uint64_t error_capacity);
+
+/*
+ * A drag session pulls one point of one sketch through many targets. It builds
+ * the solver once, so a move costs far less than atlas_sketch_solve with a drag
+ * and gives the same geometry.
+ *
+ * Ownership  begin copies the sketch; the arrays may be changed or freed right
+ *            after it. The caller owns the session and releases it with
+ *            atlas_sketch_drag_destroy.
+ * Lifetime   A session lasts until it is destroyed and depends on no other
+ *            object. Later edits to the sketch need a new session.
+ * Threads    Calls may come from any thread, also on the same session. They run
+ *            one at a time, in no particular order, and every move returns the
+ *            geometry for its own target. Nothing may use a session while it is
+ *            being destroyed or afterwards.
+ */
+typedef struct atlas_sketch_drag_session atlas_sketch_drag_session;
+
+/*
+ * Starts pulling a point of an entity. Nothing moves yet. The sketch follows the
+ * rules of atlas_sketch_solve, and the origin cannot be dragged.
+ *
+ * On success *out_session receives a new session. Its previous value is
+ * overwritten, not destroyed. On failure *out_session is unchanged.
+ * ATLAS_ERROR_CONFLICT means that the constraints contradict each other; use
+ * atlas_sketch_solve to learn which.
+ */
+atlas_status atlas_sketch_drag_begin(const atlas_sketch_entity *entities,
+                                     uint64_t entity_count,
+                                     const atlas_sketch_constraint *constraints,
+                                     uint64_t constraint_count,
+                                     uint32_t entity,
+                                     int32_t point,
+                                     atlas_sketch_drag_session **out_session,
+                                     char *error_message,
+                                     uint64_t error_capacity);
+
+/*
+ * Pulls the point towards x, y from the last good geometry, as far as the
+ * constraints allow. out_entities receives every entity in input order, with its
+ * original ID, kind and construction mark. capacity is the number of entities it
+ * can hold; a larger one is fine. On failure out_entities is unchanged and the
+ * session stays at the last good geometry, ready for the next move.
+ */
+atlas_status atlas_sketch_drag_move(atlas_sketch_drag_session *session,
+                                    double x,
+                                    double y,
+                                    atlas_sketch_entity *out_entities,
+                                    uint64_t capacity,
+                                    char *error_message,
+                                    uint64_t error_capacity);
+
+/* Releases a session. NULL is ignored. Copied geometry stays valid. */
+void atlas_sketch_drag_destroy(atlas_sketch_drag_session *session);
 
 /* --- Parts ---------------------------------------------------------------- */
 
