@@ -3,12 +3,13 @@ import os
 import UIKit
 
 enum MeasurementError: LocalizedError {
-    case notReady, incomplete
+    case notReady, incomplete, resized
 
     var errorDescription: String? {
         switch self {
         case .notReady: return String(localized: "The viewport is not ready to measure.")
         case .incomplete: return String(localized: "Too few frames reached the display, so no result was recorded.")
+        case .resized: return String(localized: "The 3D view changed size, so the measurement was stopped.")
         }
     }
 }
@@ -27,6 +28,9 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         let start: CFTimeInterval
         let yaw: Double
         let pitch: Double
+        /// Pixels of the first frame. All frames of a result have this size.
+        var frameSize: SIMD2<Int>?
+        var isResized = false
         static let secondsPerTurn = 10.0
     }
 
@@ -70,6 +74,10 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.camera = camera
         view.addSubview(overlay)
+        // The background has a light and a dark version.
+        _ = view.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: MTKView, _: UITraitCollection) in
+            view.setNeedsDisplay()
+        }
         addGestures()
     }
 
@@ -159,6 +167,8 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
     // MARK: Drawing
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        // Opening a panel changes the scale, and so the sketch grid.
+        onCameraChange?()
         view.setNeedsDisplay()
     }
 
@@ -173,6 +183,14 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
               let commands = renderer.queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
 
+        if run != nil {
+            let size = SIMD2(drawable.texture.width, drawable.texture.height)
+            if let first = run?.frameSize, first != size { run?.isResized = true }
+            if run?.frameSize == nil { run?.frameSize = size }
+        }
+
+        let isDark = view.traitCollection.userInterfaceStyle == .dark
+        renderer.drawBackground(isDark ? .dark : .light, into: encoder)
         if let scene {
             renderer.draw(scene, camera: camera, viewport: view.drawableSize,
                           edgeWidth: 1.25 * Double(view.contentScaleFactor),
@@ -207,12 +225,14 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
     // MARK: Measurement
 
     /// Orbits continuously for `seconds` and times every frame. Cancelling the
-    /// task stops the run without a result. The camera is restored either way.
+    /// task, or a change of the view's size, stops the run without a result. The
+    /// camera is restored either way.
     func measureOrbit(seconds: Double = 30) async throws -> FrameReport {
         guard run == nil, scene != nil, let screen = view.window?.windowScene?.screen else {
             throw MeasurementError.notReady
         }
         flight?.cancel()
+        view.layoutIfNeeded()
         let savedCamera = camera
         let recorder = FrameRecorder()
         let memoryBefore = ProcessMemory.footprint()?.current
@@ -236,13 +256,17 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
             apply(savedCamera)
         }
 
-        try await Task.sleep(for: .seconds(seconds))
+        let end = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < end {
+            try await Task.sleep(until: min(end, ContinuousClock.now + .milliseconds(250)), clock: ContinuousClock())
+            if run?.isResized == true { throw MeasurementError.resized }
+        }
         view.isPaused = true
         // Let the last frames reach the display and report back.
         try await Task.sleep(for: .milliseconds(500))
 
         let samples = recorder.samples()
-        guard samples.span >= 0.95 * seconds,
+        guard samples.span >= 0.95 * seconds, let size = run?.frameSize,
               let frameTime = FrameSummary(seconds: samples.intervals) else {
             throw MeasurementError.incomplete
         }
@@ -266,8 +290,8 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
             requestedSeconds: seconds,
             measuredSeconds: samples.span,
             targetFramesPerSecond: view.preferredFramesPerSecond,
-            drawableWidth: Int(view.drawableSize.width),
-            drawableHeight: Int(view.drawableSize.height),
+            drawableWidth: size.x,
+            drawableHeight: size.y,
             presentedFrames: samples.presented,
             framesNotPresented: samples.notPresented,
             failedFrames: samples.failed,

@@ -7,9 +7,11 @@ import simd
 @MainActor
 final class EditorModel: ObservableObject {
     struct Notice: Equatable {
+        enum Kind { case done, hint, problem }
         let text: String
-        var isError = false
+        var kind = Kind.done
         var file: URL?
+        var isError: Bool { kind == .problem }
     }
 
     /// A feature being set up, with the solid shown as it would become.
@@ -18,6 +20,31 @@ final class EditorModel: ObservableObject {
         let isNew: Bool
         var failure: String?
         var isChecked = false
+    }
+
+    /// What was tapped before choosing a command.
+    enum Picked: Equatable { case face(UInt32), plane(SketchPlane) }
+
+    /// A command that starts once a plane or flat face is tapped. Nil is the
+    /// plain Sketch command.
+    struct PlaneChoice: Equatable { let operation: PartFeature.Operation? }
+
+    /// Where the open sketch came from, and so where closing it leads.
+    private enum Origin {
+        /// With the operation its command asked for, if any.
+        case new(PartFeature.Operation?)
+        /// Cancelling returns to the tree.
+        case tree(PartFeature)
+        /// Cancelling returns to these extrude settings.
+        case settings(Draft)
+
+        var feature: PartFeature? {
+            switch self {
+            case .new: return nil
+            case .tree(let feature): return feature
+            case .settings(let draft): return draft.feature
+            }
+        }
     }
 
     enum NumberRequest: Identifiable {
@@ -37,7 +64,11 @@ final class EditorModel: ObservableObject {
     @Published private(set) var isLoaded = false
     @Published private(set) var session: SketchSession? { didSet { refreshOverlay() } }
     @Published private(set) var draft: Draft?
-    @Published private(set) var selectedFace: UInt32 = 0
+    @Published private(set) var picked: Picked?
+    @Published private(set) var choice: PlaneChoice?
+    @Published var tab = CommandTab.features
+    @Published var showsCommands = true
+    @Published var showsTree = true
     @Published private(set) var isBusy = false
     /// True from accepting a change until it is saved or refused.
     @Published private(set) var isCommitting = false
@@ -57,8 +88,8 @@ final class EditorModel: ObservableObject {
     private var committed = ViewportController.Prepared.empty
     /// The file as last read or written, to notice changes made elsewhere.
     private var savedData: Data?
-    /// The draft whose sketch is open. It returns when the sketch is closed.
-    private var suspended: Draft?
+    /// Only means something while a sketch is open.
+    private var origin = Origin.new(nil)
     /// Results of a build only count while its number is current.
     private var buildNumber = 0
     private var measurement: Task<Void, Never>?
@@ -71,7 +102,7 @@ final class EditorModel: ObservableObject {
             viewport = try ViewportController()
         } catch {
             viewport = nil
-            notice = Notice(text: error.localizedDescription, isError: true)
+            notice = Notice(text: error.localizedDescription, kind: .problem)
         }
         viewport?.onTap = { [weak self] in self?.pick(at: $0) }
         viewport?.onSketchTap = { [weak self] in self?.sketchTap(at: $0) }
@@ -85,6 +116,19 @@ final class EditorModel: ObservableObject {
     var canRedo: Bool { session.map { !$0.redoStack.isEmpty } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
     var isIdle: Bool { isLoaded && session == nil && draft == nil && !isBusy && !isCommitting && !isMeasuring }
 
+    /// A command waits for a plane or face.
+    var isChoosingPlane: Bool { choice != nil }
+    var status: DefinitionStatus? { session?.status }
+    var canFinishSketch: Bool { session.map { !$0.sketch.entities.isEmpty } ?? false }
+
+    /// Whether the command can start a sketch, or finish the open new one.
+    func canExtrude(_ operation: PartFeature.Operation) -> Bool {
+        if operation == .cut, document.features.isEmpty { return false }
+        guard session != nil else { return isIdle }
+        guard case .new = origin else { return false }
+        return canFinishSketch
+    }
+
     // MARK: Document
 
     func open() async {
@@ -94,7 +138,7 @@ final class EditorModel: ObservableObject {
             savedData = file.data
             isLoaded = true
         } catch {
-            notice = Notice(text: error.localizedDescription, isError: true)
+            notice = Notice(text: error.localizedDescription, kind: .problem)
             return
         }
         let number = reserveBuild()
@@ -134,7 +178,8 @@ final class EditorModel: ObservableObject {
         buildNumber += 1
         isBusy = false
         viewport?.display(committed)
-        selectedFace = 0
+        picked = nil
+        choice = nil
     }
 
     /// Moves to another version of the document. `accepted` updates undo and redo
@@ -143,6 +188,7 @@ final class EditorModel: ObservableObject {
         guard !isCommitting else { return }
         guard next != document else { accepted(); return }
         isCommitting = true
+        choice = nil
         let number = reserveBuild()
         Task {
             defer { isCommitting = false }
@@ -153,7 +199,7 @@ final class EditorModel: ObservableObject {
                 self.document = next
                 self.committed = prepared
                 self.viewport?.display(prepared)
-                self.selectedFace = 0
+                self.picked = nil
             }
         }
     }
@@ -175,17 +221,16 @@ final class EditorModel: ObservableObject {
             try await work()
             return true
         } catch {
-            if !(error is CancellationError) { notice = Notice(text: describe(error), isError: true) }
+            if !(error is CancellationError) { notice = Notice(text: describe(error), kind: .problem) }
             return false
         }
     }
 
     private func describe(_ error: Error) -> String {
-        guard let id = (error as? KernelError)?.feature,
-              let index = document.features.firstIndex(where: { $0.id == id }) else {
+        guard let id = (error as? KernelError)?.feature, let name = document.featureName(id) else {
             return error.localizedDescription
         }
-        return String(localized: "Step \(index + 1): \(error.localizedDescription)")
+        return "\(name): \(error.localizedDescription)"
     }
 
     func undo() {
@@ -215,41 +260,92 @@ final class EditorModel: ObservableObject {
         do {
             url = try library.rename(url, to: name)
         } catch {
-            notice = Notice(text: error.localizedDescription, isError: true)
+            notice = Notice(text: error.localizedDescription, kind: .problem)
         }
     }
 
-    // MARK: Faces
+    // MARK: Planes and faces
 
     private func pick(at point: CGPoint) {
         guard isIdle, let viewport, let mesh,
               let origin = viewport.camera.unproject(point, viewport: viewport.view.bounds.size) else { return }
-        let face = mesh.pick(origin: origin, towardsViewer: viewport.camera.towardsViewer) ?? 0
-        selectedFace = face == selectedFace ? 0 : face
-        viewport.highlight(selectedFace)
+        pick(mesh.pick(origin: origin, towardsViewer: viewport.camera.towardsViewer).map(Picked.face))
     }
 
-    /// Set when a sketch can be placed on the selected face.
+    /// A tap on a base plane in the tree.
+    func selectPlane(_ plane: SketchPlane) {
+        guard isIdle, KernelModel.basePlane(plane) != nil else { return }
+        pick(.plane(plane))
+    }
+
+    /// A second tap deselects. A waiting command starts as soon as it can.
+    private func pick(_ next: Picked?) {
+        picked = next == picked ? nil : next
+        viewport?.highlight(selectedFace)
+        if let choice, let plane = selectedPlane { newSketch(on: plane, for: choice.operation) }
+    }
+
+    /// 0 for none.
+    var selectedFace: UInt32 {
+        if case .face(let id)? = picked { return id }
+        return 0
+    }
+
+    /// Set when a sketch can be placed on the selected base plane or face.
     var selectedPlane: SketchPlane? {
+        if case .plane(let plane)? = picked { return plane }
         guard let face = mesh?.face(selectedFace), face.frame != nil, face.name.role != .none else { return nil }
         return .face(face.name)
     }
 
     // MARK: Sketch
 
-    func newSketch(on plane: SketchPlane) {
+    /// The Sketch command.
+    func beginSketch() { begin(nil) }
+
+    /// Extruded Boss/Base or Extruded Cut. In a new sketch it finishes the sketch.
+    func beginExtrude(_ operation: PartFeature.Operation) {
+        guard canExtrude(operation) else { return }
+        if session == nil {
+            begin(operation)
+        } else {
+            finishSketch(for: operation)
+        }
+    }
+
+    private func begin(_ operation: PartFeature.Operation?) {
+        guard isIdle else { return }
+        notice = nil
+        if let plane = selectedPlane {
+            newSketch(on: plane, for: operation)
+        } else {
+            choice = PlaneChoice(operation: operation)
+            showsTree = true
+        }
+    }
+
+    func cancelPlaneChoice() { choice = nil }
+
+    func newSketch(on plane: SketchPlane, for operation: PartFeature.Operation? = nil) {
         let onFace = plane == selectedPlane ? mesh?.face(selectedFace)?.frame : nil
         guard isIdle, let frame = onFace ?? KernelModel.basePlane(plane) else { return }
-        startSketch(feature: nil, plane: plane, frame: frame, sketch: Sketch())
+        startSketch(.new(operation), plane: plane, frame: frame, sketch: Sketch())
     }
 
     /// Opens the sketch of the current draft, which keeps its other settings, or
-    /// of a feature.
+    /// of a feature in the tree.
     func editSketch(of id: UInt32) {
-        guard isLoaded, session == nil, !isMeasuring, !isCommitting else { return }
-        guard let feature = draft?.feature.id == id ? draft?.feature : document.feature(id),
-              let start = draft ?? document.feature(id).map({ Draft(feature: $0, isNew: false, isChecked: true) })
-        else { return }
+        let source: Origin
+        let feature: PartFeature
+        if let draft {
+            guard draft.feature.id == id, !isCommitting else { return }
+            source = .settings(draft)
+            feature = draft.feature
+        } else {
+            guard isIdle, let saved = document.feature(id) else { return }
+            source = .tree(saved)
+            feature = saved
+        }
         var context = document
         context.put(feature)
         draft = nil
@@ -260,26 +356,26 @@ final class EditorModel: ObservableObject {
             do {
                 // The same lookup as in a rebuild, so the plane cannot differ.
                 let frame = try await kernel.sketchFrame(of: id, in: context)
-                suspended = start
-                startSketch(feature: id, plane: feature.plane, frame: frame, sketch: feature.sketch)
+                startSketch(source, plane: feature.plane, frame: frame, sketch: feature.sketch)
             } catch {
-                draft = start
-                notice = Notice(text: describe(error), isError: true)
+                refuseSketch(source, describe(error))
             }
         }
     }
 
-    private func startSketch(feature: UInt32?, plane: SketchPlane, frame: PlaneFrame, sketch: Sketch) {
+    private func startSketch(_ source: Origin, plane: SketchPlane, frame: PlaneFrame, sketch: Sketch) {
         notice = nil
+        choice = nil
         do {
-            session = try SketchSession(feature: feature, plane: plane, frame: frame, sketch: sketch)
+            let opened = try SketchSession(feature: source.feature?.id, plane: plane, frame: frame, sketch: sketch)
+            origin = source
+            session = opened
         } catch {
-            draft = suspended
-            suspended = nil
-            notice = Notice(text: error.localizedDescription, isError: true)
+            refuseSketch(source, error.localizedDescription)
             return
         }
-        selectedFace = 0
+        tab = .sketch
+        picked = nil
         let radius = max(mesh?.radius ?? 0, 40)
         var focus = frame.origin
         if let mesh {
@@ -290,6 +386,11 @@ final class EditorModel: ObservableObject {
         refreshOverlay()
     }
 
+    private func refuseSketch(_ source: Origin, _ reason: String) {
+        if case .settings(let start) = source { draft = start }
+        notice = Notice(text: reason, kind: .problem)
+    }
+
     /// Runs a change of the open sketch and explains a refusal.
     func edit(_ change: (inout SketchSession) throws -> Void) {
         guard var next = session else { return }
@@ -298,40 +399,79 @@ final class EditorModel: ObservableObject {
             session = next
             if notice != nil { notice = nil }
         } catch {
-            notice = Notice(text: error.localizedDescription, isError: true)
+            notice = Notice(text: error.localizedDescription, kind: .problem)
         }
     }
 
+    /// Back to where the sketch was opened from, without its changes.
     func cancelSketch() {
+        guard session != nil else { return }
         session = nil
         notice = nil
         viewport?.endSketch()
-        draft = suspended
-        suspended = nil
-        if draft != nil { previewDraft() }
+        if case .settings(let start) = origin { openSettings(start) }
     }
 
-    /// Hands the finished sketch to a feature draft.
-    func finishSketch() {
-        guard let session else { return }
+    /// Hands the finished sketch to a feature draft, with the sizes typed so far.
+    /// The sketch stays open if they cannot hold. Skipping them remains possible.
+    func finishSketch(for operation: PartFeature.Operation? = nil) {
+        guard canFinishSketch, let session = sessionWithTypedSizes() else { return }
         var next: Draft
-        if let suspended {
-            next = suspended
-            next.feature.sketch = session.sketch
-        } else {
+        switch origin {
+        case .new(let chosen):
             var ids = document
             next = Draft(feature: PartFeature(id: ids.makeID(), plane: session.plane, sketch: session.sketch), isNew: true)
+            var usual = PartFeature.Operation.add
             // On a face a closed shape is usually a hole or a pocket.
-            if case .face = session.plane {
-                next.feature.operation = .cut
-                next.feature.extent = .throughAll
-            }
+            if case .face = session.plane { usual = .cut }
+            next.feature.operation = operation ?? chosen ?? usual
+            if next.feature.operation == .cut { next.feature.extent = .throughAll }
+        case .tree(let feature): next = Draft(feature: feature, isNew: false)
+        case .settings(let start): next = start
         }
-        suspended = nil
+        next.feature.sketch = session.sketch
         self.session = nil
+        notice = nil
         viewport?.endSketch()
+        openSettings(next)
+    }
+
+    /// The open sketch once the sizes typed so far are applied. Nil, with a
+    /// notice, if they cannot hold. They then wait to be corrected or skipped.
+    private func sessionWithTypedSizes() -> SketchSession? {
+        guard var next = session else { return nil }
+        do {
+            try next.acceptOffers(typedOnly: true)
+            return next
+        } catch {
+            notice = Notice(text: error.localizedDescription, kind: .problem)
+            return nil
+        }
+    }
+
+    private func openSettings(_ next: Draft) {
         draft = next
+        tab = .features
         previewDraft()
+    }
+
+    /// Asks for the first size that fits the selection. Without one it applies
+    /// the sizes typed so far, returns to selecting and explains what to tap.
+    func smartDimension() {
+        guard let session else { return }
+        let size = session.sketch.actions(for: session.selection).first {
+            if case .dimension = $0 { return true }
+            return false
+        }
+        if let size {
+            request = .action(size)
+            return
+        }
+        guard var next = sessionWithTypedSizes() else { return }
+        if next.tool != .select { next.tool = .select }
+        self.session = next
+        notice = Notice(text: String(localized: "Tap a line, a circle, a point or two points, then Smart Dimension."),
+                        kind: .hint)
     }
 
     private func refreshOverlay() {
@@ -406,7 +546,11 @@ final class EditorModel: ObservableObject {
     func editFeature(_ id: UInt32) {
         guard isIdle, let feature = document.feature(id) else { return }
         notice = nil
+        picked = nil
+        choice = nil
+        viewport?.highlight(0)
         draft = Draft(feature: feature, isNew: false, isChecked: true)
+        tab = .features
     }
 
     func changeDraft(_ change: (inout PartFeature) -> Void) {
@@ -428,7 +572,7 @@ final class EditorModel: ObservableObject {
             do {
                 guard let prepared = try await build(next, number) else { return }
                 viewport?.display(prepared)
-                selectedFace = 0
+                picked = nil
                 draft?.failure = nil
                 draft?.isChecked = true
             } catch {
@@ -466,6 +610,7 @@ final class EditorModel: ObservableObject {
 
     func exportSTEP() {
         guard isIdle, !document.features.isEmpty else { return }
+        choice = nil
         let target = url.deletingPathExtension().appendingPathExtension("step")
         Task {
             isBusy = true
@@ -479,6 +624,7 @@ final class EditorModel: ObservableObject {
 
     func startMeasurement() {
         guard isIdle, mesh != nil, let viewport else { return }
+        choice = nil
         isMeasuring = true
         measurement = Task {
             defer { isMeasuring = false }
