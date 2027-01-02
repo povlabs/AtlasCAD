@@ -64,14 +64,15 @@ For future native saves, retain the versioned feature definitions, units and exa
 
 ## Version numbers
 
-A number belongs to one change, and two formats never share one. A change that needs a new format takes the next free number, even if an earlier number is not on the default branch yet. When #24 arrives, it takes in version 3, and the app then opens 1, 2 and 3.
+A number belongs to one change, and two formats never share one. A change that needs a new format takes the next free number, even if an earlier number is not on the default branch yet. When #24 arrives, it takes in versions 3 and 4, and the app then opens 1 to 4.
 
 | Part file version | Owner | What the app does |
 | --- | --- | --- |
-| 1 | Release 0.1 | Opens it. The file is rewritten as version 3 only when the person changes the part. |
+| 1 | Release 0.1 | Opens it. The file is rewritten as version 4 only when the person changes the part. |
 | 2 | [#24](https://github.com/povlabs/AtlasCAD/issues/24) | Refuses it as unsupported and leaves it unchanged, until #24 is on the default branch |
-| 3 | STEP import, [#23](https://github.com/povlabs/AtlasCAD/issues/23) | Opens and writes it. The first feature can hold an imported solid. |
-| 4 and later | Free | Refuses it as newer and leaves it unchanged |
+| 3 | STEP import, [#23](https://github.com/povlabs/AtlasCAD/issues/23) | Opens it and rewrites it like version 1. The first feature can hold an imported solid. |
+| 4 | Unused sketches, [#44](https://github.com/povlabs/AtlasCAD/issues/44) | Opens and writes it. The `sketches` list holds the sketches that no feature uses yet. |
+| 5 and later | Free | Refuses it as newer and leaves it unchanged |
 
 `ATLAS_ABI_VERSION` in [AtlasCAD.h](../bridge/include/AtlasCAD.h) counts separately. STEP import owns version 4 of the C interface. The app refuses to run with a core of another version.
 

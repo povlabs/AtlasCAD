@@ -214,7 +214,7 @@ final class DocumentTests: XCTestCase {
         let url = try library.create(named: "Part")
         let good = try Demo.flange().encoded()
         let newer = Data(String(decoding: good, as: UTF8.self)
-            .replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : 4").utf8)
+            .replacingOccurrences(of: "\"version\" : 4", with: "\"version\" : 5").utf8)
         let reused = Data(String(decoding: good, as: UTF8.self)
             .replacingOccurrences(of: "\"nextID\" : 5", with: "\"nextID\" : 2").utf8)
         let exhausted = Data(String(decoding: good, as: UTF8.self)
@@ -226,6 +226,45 @@ final class DocumentTests: XCTestCase {
             try data.write(to: url)
             XCTAssertThrowsError(try library.load(url)) { XCTAssertEqual($0 as? PartDocument.ReadError, expected) }
             XCTAssertEqual(try Data(contentsOf: url), Data(data))
+        }
+    }
+
+    func testUnusedSketchesAreSavedInVersion4() throws {
+        var document = try Demo.flange()
+        let id = document.makeID()
+        let first = PartSketch(id: id, plane: .yz, sketch: document.features[0].sketch)
+        document.put(first)
+        let second = PartSketch(id: document.makeID(), plane: .xz, sketch: document.features[1].sketch)
+        document.put(second)
+        document.put(PartSketch(id: id, plane: .yz, sketch: second.sketch))  // replaces the first one
+        XCTAssertEqual(document.sketches, [PartSketch(id: id, plane: .yz, sketch: second.sketch), second])
+        let data = try document.encoded()
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\"version\" : 4"))
+        XCTAssertEqual(try PartDocument(decoding: data), document)
+    }
+
+    func testDamagedUnusedSketchesAreRefusedAndKept() throws {
+        let url = try library.create(named: "Part")
+        var document = try Demo.flange()
+        document.put(PartSketch(id: document.makeID(), plane: .xy, sketch: document.features[0].sketch))
+        let changes: [(inout [String: Any]) throws -> Void] = [
+            { root in  // the ID of a feature
+                var sketches = try XCTUnwrap(root["sketches"] as? [[String: Any]])
+                sketches[0]["id"] = 1
+                root["sketches"] = sketches
+            },
+            { $0["sketches"] = nil },
+            { $0["version"] = 3 },  // which had no unused sketches
+        ]
+        for (index, change) in changes.enumerated() {
+            var root = try XCTUnwrap(JSONSerialization.jsonObject(with: document.encoded()) as? [String: Any])
+            try change(&root)
+            let data = try JSONSerialization.data(withJSONObject: root)
+            try data.write(to: url)
+            XCTAssertThrowsError(try library.load(url), "change \(index)") {
+                XCTAssertEqual($0 as? PartDocument.ReadError, .damaged)
+            }
+            XCTAssertEqual(try Data(contentsOf: url), data)
         }
     }
 
@@ -293,6 +332,8 @@ final class EditorTests: XCTestCase {
         draw(model, .rectangle, .zero, SIMD2(35, 20), [40, 30])
         XCTAssertEqual(model.session?.isDefined, true)
         model.finishSketch()
+        try await settle(model) { model.isIdle }
+        model.beginExtrude(.add)
         model.changeDraft { $0.distance = 20 }
         try await settle(model) { model.draft?.isChecked == true }
         model.acceptDraft()
@@ -305,7 +346,9 @@ final class EditorTests: XCTestCase {
         model.newSketch(on: .xy)
         draw(model, .circle, SIMD2(20, 15), SIMD2(24, 15), [10])
         model.finishSketch()
-        model.changeDraft { $0.plane = top; $0.operation = .cut; $0.extent = .throughAll }
+        try await settle(model) { model.isIdle }
+        model.beginExtrude(.cut)
+        model.changeDraft { $0.plane = top }
         try await settle(model) { model.draft?.isChecked == true }
         model.acceptDraft()
         try await settle(model) { model.isIdle && model.document.features.count == 2 }
@@ -457,6 +500,102 @@ final class EditorTests: XCTestCase {
         model.cancelDraft()
         XCTAssertEqual(model.document, document)
         XCTAssertTrue(model.isIdle)
+    }
+
+    /// Finishing the sketch of a feature rebuilds and saves the part, without the settings.
+    func testFinishingTheSketchOfAFeatureRebuildsThePart() async throws {
+        let (model, url, document, volume) = try await openFlange()
+        let bore = document.features[2]
+        model.editSketch(of: bore.id)
+        try await settle(model) { model.session != nil }
+        let rule = try XCTUnwrap(model.session?.sketch.constraints.first { $0.kind == .diameter })
+        model.edit { try $0.setValue(10, of: rule.id) }
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.session)
+        XCTAssertNil(model.draft)
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(model.tab, .features)
+        let larger = volume + Double.pi * (100 - 25) * 30
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, larger, accuracy: 1e-6 * larger)
+        let saved = try library.load(url).document
+        XCTAssertEqual(saved, model.document)
+        XCTAssertEqual(saved.feature(bore.id)?.sketch.constraints.first { $0.id == rule.id }?.value, 10)
+        XCTAssertEqual(saved.feature(bore.id)?.extent, bore.extent)
+        model.undo()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document, document)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testASketchThatBreaksItsFeatureStaysOpen() async throws {
+        let (model, url, document, volume) = try await openFlange()
+        let before = try Data(contentsOf: url)
+        model.editSketch(of: document.features[0].id)
+        try await settle(model) { model.session != nil }
+        let side = try XCTUnwrap(model.session?.sketch.entities.first).id
+        model.edit { $0.selection = [.curve(side)] }
+        model.edit { try $0.deleteSelection() }
+        let open = try XCTUnwrap(model.session?.sketch)
+        XCTAssertEqual(open.entities.count, 3)
+        model.finishSketch()
+        try await settle(model) { model.notice?.isError == true && !model.isCommitting }
+        XCTAssertEqual(model.session?.sketch, open)
+        XCTAssertNil(model.draft)
+        XCTAssertEqual(model.document, document)
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        model.cancelSketch()
+        XCTAssertTrue(model.isIdle)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testASketchStaysOpenUntilItIsSaved() async throws {
+        let url = try library.create(named: "Part")
+        let model = EditorModel(url: url, library: library)
+        await model.open()
+        let before = try Data(contentsOf: url), empty = model.document
+        defer { try? setFolderWritable(true) }
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(35, 20), [40, 30])
+        let drawn = try XCTUnwrap(model.session?.sketch)
+        try setFolderWritable(false)
+        model.finishSketch()
+        try await settle(model) { model.notice?.isError == true && !model.isCommitting }
+        XCTAssertEqual(model.session?.sketch, drawn)
+        XCTAssertEqual(model.document, empty)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+
+        try setFolderWritable(true)
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(model.document.sketches.map(\.sketch), [drawn])
+        XCTAssertEqual(try library.load(url).document, model.document)
+    }
+
+    /// The sketch would be left without a plane.
+    func testAFaceUnderAnUnusedSketchCannotBeRemoved() async throws {
+        let flange = try Demo.flange()
+        var document = PartDocument()
+        let block = document.makeID(), id = document.makeID()
+        document.put(PartFeature(id: block, plane: .xy, sketch: flange.features[0].sketch))
+        document.put(PartSketch(id: id, plane: .face(FaceName(feature: block, role: .end, entity: 0)),
+                                sketch: flange.features[1].sketch))
+        let url = library.folder.appendingPathComponent("Block.atlascad")
+        try library.save(document, to: url, replacing: nil)
+        let before = try Data(contentsOf: url)
+        let model = EditorModel(url: url, library: library)
+        await model.open()
+        XCTAssertNil(model.notice)
+        let volume = try XCTUnwrap(model.mesh).volume
+        model.deleteFeature(block)
+        try await settle(model) { model.notice?.isError == true && model.isIdle }
+        XCTAssertEqual(model.notice?.text.hasPrefix(document.sketchName(id)), true)
+        XCTAssertEqual(model.document, document)
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume)
+        XCTAssertEqual(model.viewport?.overlay.finished.count, 1)
+        XCTAssertEqual(try Data(contentsOf: url), before)
     }
 
     /// Many quick changes end with the last one, and cancelling ends them all.

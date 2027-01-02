@@ -1,17 +1,20 @@
 import Foundation
 
-/// A part as the person designed it: features in order, each with its sketch. The
-/// first may be an imported solid instead. A plain value, so undo keeps earlier
-/// copies and saving encodes one. The finished solid is always rebuilt from it
-/// and never stored.
+/// A part as the person designed it: features in order, each with its sketch, and
+/// the sketches that no feature uses yet. The first feature may be an imported
+/// solid instead. A plain value, so undo keeps earlier copies and saving encodes
+/// one. The finished solid is always rebuilt from it and never stored.
 struct PartDocument: Codable, Equatable, Sendable {
     /// See docs/ARCHITECTURE.md for the change that owns each number.
-    static let currentVersion = 3
+    static let currentVersion = 4
 
     private(set) var version = PartDocument.currentVersion
     private(set) var units = "mm"
     private(set) var nextID: UInt32 = 1
     var features: [PartFeature] = []
+    /// Unused sketches in creation order. They share their IDs with the features and
+    /// come after all of them, so one can lie on any face of the finished solid.
+    var sketches: [PartSketch] = []
 
     mutating func makeID() -> UInt32 {
         defer { nextID += 1 }
@@ -22,8 +25,23 @@ struct PartDocument: Codable, Equatable, Sendable {
         features.first { $0.id == id }
     }
 
-    /// Replaces the feature with the same ID, or appends it.
+    func unusedSketch(_ id: UInt32) -> PartSketch? {
+        sketches.first { $0.id == id }
+    }
+
+    /// Replaces the sketch with the same ID, or appends it.
+    mutating func put(_ sketch: PartSketch) {
+        if let index = sketches.firstIndex(where: { $0.id == sketch.id }) {
+            sketches[index] = sketch
+        } else {
+            sketches.append(sketch)
+        }
+    }
+
+    /// Replaces the feature with the same ID, or appends it. A feature made from an
+    /// unused sketch has the sketch's ID and takes its place.
     mutating func put(_ feature: PartFeature) {
+        sketches.removeAll { $0.id == feature.id }
         if let index = features.firstIndex(where: { $0.id == feature.id }) {
             features[index] = feature
         } else {
@@ -60,7 +78,7 @@ struct PartDocument: Codable, Equatable, Sendable {
         let decoder = JSONDecoder()
         guard let header = try? decoder.decode(Header.self, from: data) else { throw ReadError.damaged }
         switch header.version {
-        case 1, Self.currentVersion: break
+        case 1, 3, Self.currentVersion: break
         case 2: throw ReadError.unsupportedVersion  // belongs to #24, which is not in this app yet
         case (Self.currentVersion + 1)...: throw ReadError.newerVersion
         default: throw ReadError.damaged
@@ -76,15 +94,38 @@ struct PartDocument: Codable, Equatable, Sendable {
 
     init() {}
 
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        version = try values.decode(Int.self, forKey: .version)
+        units = try values.decode(String.self, forKey: .units)
+        nextID = try values.decode(UInt32.self, forKey: .nextID)
+        features = try values.decode([PartFeature].self, forKey: .features)
+        let stored = try values.decodeIfPresent([PartSketch].self, forKey: .sketches)
+        // Unused sketches came with version 4, which always has the list.
+        guard version >= 4 ? stored != nil : (stored ?? []).isEmpty else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .sketches, in: values, debugDescription: "the sketches do not fit the version")
+        }
+        sketches = stored ?? []
+    }
+
     private var isConsistent: Bool {
-        let ids = features.map(\.id)
+        let ids = features.map(\.id) + sketches.map(\.id)
         // Half the range is far beyond real use and keeps `makeID` from overflowing.
         return units == "mm" && Set(ids).count == ids.count && nextID <= .max / 2
             && ids.allSatisfy { $0 > 0 && $0 < nextID }
             && features.allSatisfy { $0.sketch.isConsistent }
+            && sketches.allSatisfy { $0.sketch.isConsistent }
             && features.dropFirst().allSatisfy { $0.imported == nil }
             && features.allSatisfy { $0.isSketchedOrImported }
     }
+}
+
+/// A finished sketch that no feature uses yet.
+struct PartSketch: Codable, Equatable, Identifiable, Sendable {
+    let id: UInt32
+    var plane: SketchPlane
+    var sketch: Sketch
 }
 
 /// Raw values are stored in files and match the C interface.

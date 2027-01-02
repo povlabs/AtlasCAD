@@ -87,6 +87,8 @@ final class ExportTests: XCTestCase {
         model.newSketch(on: .xy)
         draw(model, .rectangle, .zero, SIMD2(35, 20), [40, 30])
         model.finishSketch()
+        try await settle(model) { model.isIdle }
+        model.beginExtrude(.add)
         model.changeDraft { $0.distance = 20 }
         try await settle(model) { model.draft?.isChecked == true }
         model.acceptDraft()
@@ -96,7 +98,9 @@ final class ExportTests: XCTestCase {
         model.newSketch(on: .xy)
         draw(model, .circle, SIMD2(20, 15), SIMD2(24, 15), [10])
         model.finishSketch()
-        model.changeDraft { $0.plane = top; $0.operation = .cut; $0.extent = .throughAll }
+        try await settle(model) { model.isIdle }
+        model.beginExtrude(.cut)
+        model.changeDraft { $0.plane = top }
         try await settle(model) { model.draft?.isChecked == true }
         model.acceptDraft()
         try await settle(model) { model.isIdle && model.document.features.count == 2 }

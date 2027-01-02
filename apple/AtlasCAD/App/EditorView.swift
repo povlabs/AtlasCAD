@@ -203,7 +203,7 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            if model.isChoosingPlane { Text("Select a plane or a flat face") }
+            if let choice = model.choice { Text(verbatim: choice.prompt) }
             Spacer(minLength: 0)
             switch model.status {
             case .fully?:

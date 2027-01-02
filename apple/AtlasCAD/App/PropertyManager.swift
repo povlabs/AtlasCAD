@@ -118,6 +118,7 @@ struct SketchPanel: View {
                 Text(hint(session.tool)).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        .disabled(model.isCommitting)
     }
 
     private func hint(_ tool: SketchTool) -> LocalizedStringKey {

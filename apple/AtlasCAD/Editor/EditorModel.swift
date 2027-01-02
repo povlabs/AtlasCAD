@@ -3,7 +3,8 @@ import simd
 
 /// One open part. The document only changes through `commit`: the solid is
 /// rebuilt, the file is written, and only then does the new version count. A
-/// failure at any point leaves document, history, file and screen as they were.
+/// failure at any point leaves document, history, file and screen as they were. A
+/// sketch being finished stays open until then, so a failure cannot lose it.
 @MainActor
 final class EditorModel: ObservableObject {
     struct Notice: Equatable {
@@ -17,34 +18,53 @@ final class EditorModel: ObservableObject {
     /// A feature being set up, with the solid shown as it would become.
     struct Draft {
         var feature: PartFeature
+        /// Made from an unused sketch, which stays one until this is confirmed.
         let isNew: Bool
         var failure: String?
         var isChecked = false
     }
 
     /// What was tapped before choosing a command.
-    enum Picked: Equatable { case face(UInt32), plane(SketchPlane) }
+    enum Picked: Equatable { case face(UInt32), plane(SketchPlane), sketch(UInt32) }
 
     /// A command that starts once a plane or flat face is tapped. Nil is the
-    /// plain Sketch command.
-    struct PlaneChoice: Equatable { let operation: PartFeature.Operation? }
+    /// plain Sketch command. An extrude command also takes an unused sketch.
+    struct PlaneChoice: Equatable {
+        let operation: PartFeature.Operation?
+
+        var prompt: String {
+            operation == nil ? String(localized: "Select a plane or a flat face")
+                : String(localized: "Select a plane, a flat face or a sketch")
+        }
+    }
 
     /// Where the open sketch came from, and so where closing it leads.
     private enum Origin {
         /// With the operation its command asked for, if any.
         case new(PartFeature.Operation?)
-        /// Cancelling returns to the tree.
+        /// An unused sketch in the tree. Closing returns to the tree.
+        case unused(PartSketch)
+        /// The sketch of a feature in the tree. Closing returns to the tree.
         case tree(PartFeature)
-        /// Cancelling returns to these extrude settings.
+        /// Closing returns to these extrude settings.
         case settings(Draft)
 
-        var feature: PartFeature? {
+        /// The sketch as it was opened. Nil for a new one.
+        var sketch: PartSketch? {
             switch self {
             case .new: return nil
-            case .tree(let feature): return feature
-            case .settings(let draft): return draft.feature
+            case .unused(let sketch): return sketch
+            case .tree(let feature): return PartSketch(id: feature.id, plane: feature.plane, sketch: feature.sketch)
+            case .settings(let draft): return Origin.tree(draft.feature).sketch
             }
         }
+    }
+
+    /// What one version of the part looks like.
+    private struct Look {
+        var solid = ViewportController.Prepared.empty
+        /// The planes of the unused sketches by sketch ID.
+        var frames: [UInt32: PlaneFrame] = [:]
     }
 
     enum NumberRequest: Identifiable {
@@ -62,14 +82,17 @@ final class EditorModel: ObservableObject {
     enum ExportObstacle: CaseIterable, Equatable {
         /// The part file could not be read.
         case unreadable
-        case sketchOpen
-        /// The extrude settings wait for OK or Cancel. While they are being saved
+        /// The sketch waits to be finished or cancelled. While it is being saved
         /// neither works, which counts as busy.
+        case sketchOpen
+        /// The extrude settings wait for OK or Cancel. Saving them counts as busy too.
         case extrudeOpen
         /// Rebuilding, saving, importing, exporting or measuring.
         case busy
-        /// The part has no features.
+        /// The part has neither features nor sketches.
         case empty
+        /// The part has only sketches.
+        case noSolid
 
         /// Plain words for the menu, in the person's language.
         var text: String {
@@ -79,6 +102,7 @@ final class EditorModel: ObservableObject {
             case .extrudeOpen: return String(localized: "Choose OK or Cancel in the extrude settings first.")
             case .busy: return String(localized: "Wait until the current work is finished.")
             case .empty: return String(localized: "The part is still empty.")
+            case .noSolid: return String(localized: "The part has no solid yet.")
             }
         }
     }
@@ -89,8 +113,8 @@ final class EditorModel: ObservableObject {
     /// saving would replace what is still in it.
     @Published private(set) var isLoaded = false
     @Published private(set) var session: SketchSession? { didSet { refreshOverlay() } }
-    @Published private(set) var draft: Draft?
-    @Published private(set) var picked: Picked?
+    @Published private(set) var draft: Draft? { didSet { refreshOverlay() } }
+    @Published private(set) var picked: Picked? { didSet { refreshOverlay() } }
     @Published private(set) var choice: PlaneChoice?
     @Published var tab = CommandTab.features
     @Published var showsCommands = true
@@ -114,7 +138,9 @@ final class EditorModel: ObservableObject {
     private let library: PartLibrary
     private let kernel: KernelService
     /// What the document looks like. Previews replace the screen, never this.
-    private var committed = ViewportController.Prepared.empty
+    private var committed = Look()
+    /// The sketch planes of the version on screen, which may be a preview.
+    private var shownFrames: [UInt32: PlaneFrame] = [:]
     /// The file as last read or written, to notice changes made elsewhere.
     private var savedData: Data?
     /// Only means something while a sketch is open.
@@ -141,35 +167,55 @@ final class EditorModel: ObservableObject {
 
     var name: String { url.deletingPathExtension().lastPathComponent }
     var mesh: MeshSnapshot? { viewport?.mesh }
-    var canUndo: Bool { session.map { !$0.undoStack.isEmpty } ?? (!undoStack.isEmpty && draft == nil && !isBusy) }
-    var canRedo: Bool { session.map { !$0.redoStack.isEmpty } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
-    /// Nothing is open or running. An empty part is idle, but has nothing to export.
-    var isIdle: Bool { exportObstacle == nil || exportObstacle == .empty }
+    var canUndo: Bool { session.map { !$0.undoStack.isEmpty && !isCommitting } ?? (!undoStack.isEmpty && draft == nil && !isBusy) }
+    var canRedo: Bool { session.map { !$0.redoStack.isEmpty && !isCommitting } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
+    /// Nothing is open or running. A part without a solid is idle, but has nothing to export.
+    var isIdle: Bool {
+        switch exportObstacle {
+        case nil, .empty, .noSolid: return true
+        case .unreadable, .sketchOpen, .extrudeOpen, .busy: return false
+        }
+    }
 
     /// Nil when Export STEP is possible.
     var exportObstacle: ExportObstacle? {
         if !isLoaded { return .unreadable }
-        if session != nil { return .sketchOpen }
+        if session != nil, !isCommitting { return .sketchOpen }
         if draft != nil, !isCommitting { return .extrudeOpen }
         if isBusy || isCommitting || isMeasuring { return .busy }
-        return document.features.isEmpty ? .empty : nil
+        return missingSolid
+    }
+
+    /// Why the saved part has no solid. Nil when it has one.
+    private var missingSolid: ExportObstacle? {
+        if isEmpty { return .empty }
+        return document.features.isEmpty ? .noSolid : nil
     }
 
     /// A command waits for a plane or face.
     var isChoosingPlane: Bool { choice != nil }
     var status: DefinitionStatus? { session?.status }
-    var canFinishSketch: Bool { session.map { !$0.sketch.entities.isEmpty } ?? false }
+    var canFinishSketch: Bool { session.map { !$0.sketch.entities.isEmpty && !isCommitting } ?? false }
 
-    /// Whether the command can start a sketch, or finish the open new one.
+    /// Whether the command can start, or finish the open sketch and use it. The
+    /// sketch of a feature is already in use.
     func canExtrude(_ operation: PartFeature.Operation) -> Bool {
         if operation == .cut, document.features.isEmpty { return false }
         guard session != nil else { return isIdle }
-        guard case .new = origin else { return false }
-        return canFinishSketch
+        switch origin {
+        case .new, .unused: return canFinishSketch
+        case .tree, .settings: return false
+        }
     }
 
     /// Whether the Import STEP command is available.
-    var canImport: Bool { isIdle && document.features.isEmpty }
+    var canImport: Bool { isIdle && isEmpty }
+
+    private var isEmpty: Bool { document.features.isEmpty && document.sketches.isEmpty }
+
+    /// Why there is nothing to evaluate. Nil when there is a solid, also in a
+    /// preview, and while no part is loaded.
+    var noSolidMessage: String? { isLoaded && mesh == nil ? missingSolid?.text : nil }
 
     // MARK: Document
 
@@ -185,9 +231,9 @@ final class EditorModel: ObservableObject {
         }
         let number = reserveBuild()
         await attempt {
-            guard let prepared = try await self.build(self.document, number) else { return }
-            self.committed = prepared
-            self.viewport?.display(prepared)
+            guard let look = try await self.build(self.document, number) else { return }
+            self.committed = look
+            self.show(look)
         }
         viewport?.resetCamera()
     }
@@ -202,24 +248,33 @@ final class EditorModel: ObservableObject {
 
     /// Rebuilds a document without showing it. Nil if the result has become
     /// pointless, even if it failed.
-    private func build(_ next: PartDocument, _ number: Int) async throws -> ViewportController.Prepared? {
+    private func build(_ next: PartDocument, _ number: Int) async throws -> Look? {
         guard number == buildNumber else { return nil }
         defer { if number == buildNumber { isBusy = false } }
         do {
             let mesh = try await kernel.build(next)
             guard number == buildNumber else { return nil }
-            return try viewport?.prepare(mesh) ?? .empty
+            let frames = try await kernel.unusedSketchFrames(in: next)
+            guard number == buildNumber else { return nil }
+            return Look(solid: try viewport?.prepare(mesh) ?? .empty, frames: frames)
         } catch {
             if number != buildNumber { return nil }
             throw error
         }
     }
 
+    /// The sketches come first, because the first solid is fitted together with them.
+    private func show(_ look: Look) {
+        shownFrames = look.frames
+        refreshOverlay()
+        viewport?.display(look.solid)
+    }
+
     /// Drops any preview, waiting, running or shown.
     private func showCommitted() {
         buildNumber += 1
         isBusy = false
-        viewport?.display(committed)
+        show(committed)
         picked = nil
         choice = nil
     }
@@ -236,11 +291,11 @@ final class EditorModel: ObservableObject {
         Task {
             defer { isCommitting = false }
             await attempt {
-                guard let prepared = try await self.build(next, number) else { return }
+                guard let look = try await self.build(next, number) else { return }
                 self.savedData = try self.library.save(next, to: self.url, replacing: self.savedData)
                 self.document = next
-                self.committed = prepared
-                self.viewport?.display(prepared)
+                self.committed = look
+                self.show(look)
                 self.picked = nil
                 accepted()
             }
@@ -270,13 +325,14 @@ final class EditorModel: ObservableObject {
     }
 
     private func describe(_ error: Error) -> String {
-        guard let id = (error as? KernelError)?.feature, let name = document.featureName(id) else {
-            return error.localizedDescription
-        }
+        guard let id = (error as? KernelError)?.feature else { return error.localizedDescription }
+        let sketch = document.unusedSketch(id).map { document.sketchName($0.id) }
+        guard let name = document.featureName(id) ?? sketch else { return error.localizedDescription }
         return "\(name): \(error.localizedDescription)"
     }
 
     func undo() {
+        guard !isCommitting else { return }
         notice = nil
         if session != nil { session?.undo(); return }
         guard isIdle, let earlier = undoStack.last else { return }
@@ -288,6 +344,7 @@ final class EditorModel: ObservableObject {
     }
 
     func redo() {
+        guard !isCommitting else { return }
         notice = nil
         if session != nil { session?.redo(); return }
         guard isIdle, let later = redoStack.last else { return }
@@ -307,7 +364,7 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    // MARK: Planes and faces
+    // MARK: Planes, faces and unused sketches
 
     private func pick(at point: CGPoint) {
         guard isIdle, let viewport, let mesh,
@@ -321,11 +378,37 @@ final class EditorModel: ObservableObject {
         pick(.plane(plane))
     }
 
+    /// A tap on an unused sketch in the tree.
+    func selectSketch(_ id: UInt32) {
+        guard isIdle, document.unusedSketch(id) != nil else { return }
+        pick(.sketch(id))
+    }
+
     /// A second tap deselects. A waiting command starts as soon as it can.
     private func pick(_ next: Picked?) {
         picked = next == picked ? nil : next
         viewport?.highlight(selectedFace)
-        if let choice, let plane = selectedPlane { newSketch(on: plane, for: choice.operation) }
+        if let choice { start(choice.operation) }
+    }
+
+    /// Starts a command on what is selected. False if that does not suit it. A nil
+    /// operation is the plain Sketch command, which needs a plane.
+    @discardableResult
+    private func start(_ operation: PartFeature.Operation?) -> Bool {
+        if let operation, let sketch = selectedSketch.flatMap(document.unusedSketch) {
+            openSettings(for: sketch, operation)
+        } else if let plane = selectedPlane {
+            newSketch(on: plane, for: operation)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    /// The unused sketch selected in the tree, or nil.
+    var selectedSketch: UInt32? {
+        if case .sketch(let id)? = picked { return id }
+        return nil
     }
 
     /// 0 for none.
@@ -346,22 +429,21 @@ final class EditorModel: ObservableObject {
     /// The Sketch command.
     func beginSketch() { begin(nil) }
 
-    /// Extruded Boss/Base or Extruded Cut. In a new sketch it finishes the sketch.
+    /// Extruded Boss/Base or Extruded Cut. It uses the selected sketch, or finishes
+    /// the open one and uses that.
     func beginExtrude(_ operation: PartFeature.Operation) {
         guard canExtrude(operation) else { return }
         if session == nil {
             begin(operation)
         } else {
-            finishSketch(for: operation)
+            finishSketch(extruding: operation)
         }
     }
 
     private func begin(_ operation: PartFeature.Operation?) {
         guard isIdle else { return }
         notice = nil
-        if let plane = selectedPlane {
-            newSketch(on: plane, for: operation)
-        } else {
+        if !start(operation) {
             choice = PlaneChoice(operation: operation)
             showsTree = true
         }
@@ -376,31 +458,31 @@ final class EditorModel: ObservableObject {
     }
 
     /// Opens the sketch of the current draft, which keeps its other settings, or
-    /// of a feature in the tree.
+    /// of a feature in the tree, or an unused sketch.
     func editSketch(of id: UInt32) {
         let source: Origin
-        let feature: PartFeature
+        var context = document
         if let draft {
             guard draft.feature.id == id, !isCommitting else { return }
             source = .settings(draft)
-            feature = draft.feature
-        } else {
-            // An import has no sketch.
-            guard isIdle, let saved = document.feature(id), saved.imported == nil else { return }
+            context.put(draft.feature)
+        } else if isIdle, let saved = document.feature(id), saved.imported == nil {  // an import has no sketch
             source = .tree(saved)
-            feature = saved
+        } else if isIdle, let saved = document.unusedSketch(id) {
+            source = .unused(saved)
+        } else {
+            return
         }
-        var context = document
-        context.put(feature)
+        guard let opened = source.sketch else { return }
         draft = nil
         showCommitted()
         isBusy = true
-        Task {
+        Task { [context] in
             defer { isBusy = false }
             do {
                 // The same lookup as in a rebuild, so the plane cannot differ.
                 let frame = try await kernel.sketchFrame(of: id, in: context)
-                startSketch(source, plane: feature.plane, frame: frame, sketch: feature.sketch)
+                startSketch(source, plane: opened.plane, frame: frame, sketch: opened.sketch)
             } catch {
                 refuseSketch(source, describe(error))
             }
@@ -411,7 +493,7 @@ final class EditorModel: ObservableObject {
         notice = nil
         choice = nil
         do {
-            let opened = try SketchSession(feature: source.feature?.id, plane: plane, frame: frame, sketch: sketch)
+            let opened = try SketchSession(feature: source.sketch?.id, plane: plane, frame: frame, sketch: sketch)
             origin = source
             session = opened
         } catch {
@@ -420,13 +502,14 @@ final class EditorModel: ObservableObject {
         }
         tab = .sketch
         picked = nil
-        let radius = max(mesh?.radius ?? 0, 40)
         var focus = frame.origin
         if let mesh {
             // Look at the part, not at a far away origin.
             focus = mesh.center + frame.normal * simd_dot(frame.origin - mesh.center, frame.normal)
         }
-        viewport?.beginSketch(on: frame, focus: focus, radius: radius)
+        // The sketch can be larger than the part.
+        let reach = sketch.corners(on: frame).map { simd_distance($0, focus) }.max() ?? 0
+        viewport?.beginSketch(on: frame, focus: focus, radius: max(mesh?.radius ?? 0, 40, reach))
         refreshOverlay()
     }
 
@@ -437,7 +520,7 @@ final class EditorModel: ObservableObject {
 
     /// Runs a change of the open sketch and explains a refusal.
     func edit(_ change: (inout SketchSession) throws -> Void) {
-        guard var next = session else { return }
+        guard var next = session, !isCommitting else { return }
         do {
             try change(&next)
             session = next
@@ -449,35 +532,68 @@ final class EditorModel: ObservableObject {
 
     /// Back to where the sketch was opened from, without its changes.
     func cancelSketch() {
-        guard session != nil else { return }
-        session = nil
-        notice = nil
-        viewport?.endSketch()
+        guard session != nil, !isCommitting else { return }
+        closeSketch()
         if case .settings(let start) = origin { openSettings(start) }
     }
 
-    /// Hands the finished sketch to a feature draft, with the sizes typed so far.
-    /// The sketch stays open if they cannot hold. Skipping them remains possible.
-    func finishSketch(for operation: PartFeature.Operation? = nil) {
-        guard canFinishSketch, let session = sessionWithTypedSizes() else { return }
-        var next: Draft
-        switch origin {
-        case .new(let chosen):
-            var ids = document
-            next = Draft(feature: PartFeature(id: ids.makeID(), plane: session.plane, sketch: session.sketch), isNew: true)
-            var usual = PartFeature.Operation.add
-            // On a face a closed shape is usually a hole or a pocket.
-            if case .face = session.plane { usual = .cut }
-            next.feature.operation = operation ?? chosen ?? usual
-            if next.feature.operation == .cut { next.feature.extent = .throughAll }
-        case .tree(let feature): next = Draft(feature: feature, isNew: false)
-        case .settings(let start): next = start
-        }
-        next.feature.sketch = session.sketch
-        self.session = nil
+    private func closeSketch() {
+        session = nil
         notice = nil
         viewport?.endSketch()
-        openSettings(next)
+    }
+
+    /// Exit Sketch and the green check. Saves the sketch with the sizes typed so far
+    /// and returns to the tree, or to the extrude settings it was opened from. Only
+    /// an extrude command that was tapped first leads on to its settings.
+    func finishSketch() { finishSketch(extruding: nil) }
+
+    /// The sketch stays open if the typed sizes cannot hold or nothing could be
+    /// saved. Skipping the sizes remains possible.
+    private func finishSketch(extruding asked: PartFeature.Operation?) {
+        guard canFinishSketch else { return }
+        // A finger still on the screen must not change the sketch while it is saved.
+        session?.cancelTouch()
+        guard let finished = sessionWithTypedSizes() else { return }
+        notice = nil
+        var next = document
+        switch origin {
+        case .settings(var start):
+            start.feature.sketch = finished.sketch
+            closeSketch()
+            openSettings(start)
+        case .tree(var feature):
+            feature.sketch = finished.sketch
+            next.put(feature)
+            commitEdit(next) { self.returnToTree() }
+        case .new(let chosen):
+            let sketch = PartSketch(id: next.makeID(), plane: finished.plane, sketch: finished.sketch)
+            save(sketch, in: next, extruding: asked ?? chosen)
+        case .unused(var sketch):
+            sketch.sketch = finished.sketch
+            save(sketch, in: next, extruding: asked)
+        }
+    }
+
+    /// Saves the open sketch as an unused one, then selects it or extrudes it.
+    private func save(_ sketch: PartSketch, in document: PartDocument, extruding operation: PartFeature.Operation?) {
+        var next = document
+        next.put(sketch)
+        commitEdit(next) {
+            if let operation {
+                self.closeSketch()
+                self.openSettings(for: sketch, operation)
+            } else {
+                self.returnToTree()
+                self.picked = .sketch(sketch.id)
+            }
+        }
+    }
+
+    private func returnToTree() {
+        closeSketch()
+        tab = .features
+        showsTree = true
     }
 
     /// The open sketch once the sizes typed so far are applied. Nil, with a
@@ -499,10 +615,19 @@ final class EditorModel: ObservableObject {
         previewDraft()
     }
 
+    /// Extrude settings for a new feature, which takes over the ID of its sketch.
+    private func openSettings(for sketch: PartSketch, _ operation: PartFeature.Operation) {
+        var feature = PartFeature(id: sketch.id, plane: sketch.plane, sketch: sketch.sketch, operation: operation)
+        if operation == .cut { feature.extent = .throughAll }
+        picked = nil
+        choice = nil
+        openSettings(Draft(feature: feature, isNew: true))
+    }
+
     /// Asks for the first size that fits the selection. Without one it applies
     /// the sizes typed so far, returns to selecting and explains what to tap.
     func smartDimension() {
-        guard let session else { return }
+        guard let session, !isCommitting else { return }
         let size = session.sketch.actions(for: session.selection).first {
             if case .dimension = $0 { return true }
             return false
@@ -521,6 +646,16 @@ final class EditorModel: ObservableObject {
     private func refreshOverlay() {
         guard let viewport else { return }
         viewport.overlay.sketch = session?.display(grid: grid)
+        viewport.overlay.finished = session == nil ? finishedSketches : []
+    }
+
+    /// The unused sketches, except one that the extrude settings are using.
+    private var finishedSketches: [FinishedSketch] {
+        document.sketches.compactMap { sketch in
+            guard sketch.id != draft?.feature.id, let frame = shownFrames[sketch.id] else { return nil }
+            return FinishedSketch(id: sketch.id, frame: frame, sketch: sketch.sketch,
+                                  isSelected: sketch.id == selectedSketch)
+        }
     }
 
     /// Grid step with lines at least 14 points apart: 1, 2 or 5 times a power of ten.
@@ -539,6 +674,7 @@ final class EditorModel: ObservableObject {
     }
 
     private func sketchTap(at point: CGPoint) {
+        guard !isCommitting else { return }
         if let label = viewport?.overlay.labels.first(where: { $0.frame.insetBy(dx: -8, dy: -8).contains(point) }) {
             request = .constraint(label.constraint)
             return
@@ -548,6 +684,7 @@ final class EditorModel: ObservableObject {
     }
 
     private func sketchTouch(_ touch: SketchTouch) {
+        guard !isCommitting else { return }
         let grid = self.grid
         switch touch {
         case .began(let point):
@@ -614,8 +751,8 @@ final class EditorModel: ObservableObject {
         let number = reserveBuild()
         Task {
             do {
-                guard let prepared = try await build(next, number) else { return }
-                viewport?.display(prepared)
+                guard let look = try await build(next, number) else { return }
+                show(look)
                 picked = nil
                 draft?.failure = nil
                 draft?.isChecked = true
@@ -630,7 +767,6 @@ final class EditorModel: ObservableObject {
     func acceptDraft() {
         guard let draft, draft.isChecked, draft.failure == nil, !isBusy, !isCommitting else { return }
         var next = document
-        if draft.isNew { _ = next.makeID() }
         next.put(draft.feature)
         commitEdit(next) { self.draft = nil }
     }
@@ -650,12 +786,20 @@ final class EditorModel: ObservableObject {
         commitEdit(next)
     }
 
+    func deleteSketch(_ id: UInt32) {
+        guard isIdle, document.unusedSketch(id) != nil else { return }
+        notice = nil
+        var next = document
+        next.sketches.removeAll { $0.id == id }
+        commitEdit(next)
+    }
+
     // MARK: Import, export and measurement
 
     /// Makes the solid of a STEP file the first step of an empty part.
     func importSTEP(from url: URL) {
         guard isIdle else { return }
-        guard document.features.isEmpty else {
+        guard isEmpty else {
             notice = Notice(text: String(localized: "A STEP file can only be imported into an empty part."),
                             kind: .problem)
             return
