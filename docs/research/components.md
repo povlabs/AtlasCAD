@@ -144,7 +144,10 @@ This is two jobs: the offset shape, and a link that keeps it following its sourc
 | OCCT's [expression classes](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKExpress/ExprIntrp/ExprIntrp_GenExp.hxx) | LGPL-2.1 with exception | 8.0.2, 2026-11-22 | They [refuse a variable that refers to itself](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKExpress/Expr/Expr_NamedUnknown.cxx). The parser header offers only "done" or "not done", so users would get poor error messages *(inferred)*. `TKExpress` is not built today. |
 | FreeCAD's [expressions](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/App/Expression.h) | LGPL-2.1-or-later | 26.3, 2026-12-03 | Understand units, but depend on FreeCAD's document and Python. Good to read. |
 
-**Check before adopting:** version 2.4.0 is one day old on the reading date, its build asks for C++20 while [our core asks for C++17](../../CMakeLists.txt), and nobody built it for iOS. Whether its headers work in C++17 is *(not checked)*.
+**Check before adopting:** version 2.4.0 is one day old on the reading date, and nobody built it for iOS. Its build asks for C++20, and our core uses two other versions:
+
+- The [OCCT part](../../CMakeLists.txt) asks for C++17. Whether muParser's headers work there is *(not checked)*.
+- The [sketch solver part](../../cmake/solver.cmake), which is PlaneGCS and `src/sketch.cpp`, is compiled as C++23. Whether muParser's headers work there is also *(not checked)*.
 
 ### 3MF export
 
@@ -218,7 +221,7 @@ Lucide wins because it has more sketch icons. Icons with other names may exist i
 **Other candidates:**
 
 - **FreeCAD's icons** cover the most: [constraints](https://github.com/FreeCAD/FreeCAD/tree/26.3/src/Mod/Sketcher/Gui/Resources/icons/constraints) and [solid tools](https://github.com/FreeCAD/FreeCAD/tree/26.3/src/Mod/PartDesign/Gui/Resources/icons). The [four](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/PartDesign/Gui/Resources/icons/PartDesign_Fillet.svg) [files](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/PartDesign/Gui/Resources/icons/PartDesign_Pad.svg) [that were](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/Gui/Resources/icons/constraints/Constraint_Tangent.svg) [opened](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/Gui/Resources/icons/constraints/Constraint_Perpendicular.svg) say "FreeCAD LGPL2+". They were drawn for a desktop app and would not match SF Symbols *(inferred)*. They are the fallback if drawing our own takes too long.
-- **nen-icons** is a [new set for 3D and CAD apps](https://github.com/wrong-nebula/nen-icons), [MIT](https://github.com/wrong-nebula/nen-icons/blob/main/LICENSE), with extrude, revolve, loft, sweep and shell, but no fillet, chamfer or sketch constraints. It has no releases, and its last commit is from 2026-12-10. It is worth a look for the solid tools.
+- **nen-icons** is a [new set for 3D and CAD apps](https://github.com/wrong-nebula/nen-icons/tree/f21fda9619606864f629b4695723e4518b444c2d), [MIT](https://github.com/wrong-nebula/nen-icons/blob/f21fda9619606864f629b4695723e4518b444c2d/LICENSE), with extrude, revolve, loft, sweep and shell, but no fillet, chamfer or sketch constraints. It has no releases, and its last commit is from [2026-12-10](https://github.com/wrong-nebula/nen-icons/commit/f21fda9619606864f629b4695723e4518b444c2d). It is worth a look for the solid tools.
 - **Material Symbols** are [Apache-2.0](https://github.com/google/material-design-icons/blob/master/LICENSE). The last release is [4.0.0 of 2020-08-31](https://github.com/google/material-design-icons/releases/tag/4.0.0), and files were [updated on 2026-10-23](https://github.com/google/material-design-icons/commit/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7). Their CAD coverage was *(not checked)*.
 
 **Check before adopting:** how Lucide looks beside SF Symbols, and which notices the app must show.
@@ -233,9 +236,10 @@ Lucide wins because it has more sketch icons. Icons with other names may exist i
 | Grouped tool buttons | SwiftUI [`ControlGroup`](https://developer.apple.com/documentation/swiftui/controlgroup) | 15.0 |
 | Side panel for properties | SwiftUI [`inspector`](https://developer.apple.com/documentation/swiftui/view/inspector(ispresented:content:)) | 17.0 |
 | Custom arrangement, such as a ring of buttons | SwiftUI [`Layout`](https://developer.apple.com/documentation/swiftui/layout) | 16.0 |
-| Pencil double tap and squeeze | UIKit [`UIPencilInteraction`](https://developer.apple.com/documentation/uikit/uipencilinteraction) | 12.1 |
+| Pencil double tap | UIKit [`UIPencilInteraction`](https://developer.apple.com/documentation/uikit/uipencilinteraction) | 12.1 |
+| Pencil squeeze | UIKit [`UIPencilInteraction.Squeeze`](https://developer.apple.com/documentation/uikit/uipencilinteraction/squeeze) | 17.5 |
 
-The app targets iPadOS 17.0, so all of these are available.
+The app targets iPadOS 17.0, so all of these are available except Pencil squeeze. iPadOS 17.0 to 17.4 does not have it, so squeeze can only be an extra way to reach a tool.
 
 **Why no radial menu package fits:**
 
@@ -261,7 +265,7 @@ The app targets iPadOS 17.0, so all of these are available.
 - **One offset value for a whole chain** in PlaneGCS.
 - **Sizes.** No hole, thread, screw, nut, washer or bearing value was compared with a standard.
 - **License details.** Only the named BOLTS files and four FreeCAD icons were opened. The license of `iso4762.json` is taken from the repository. The notices needed in the app were not worked out. This is an engineering review, not legal advice.
-- **muParser with C++17.**
+- **muParser's headers** in the C++17 and C++23 parts of our core.
 - **3MF files in slicer apps.**
 - **Icons under other names,** the CAD coverage of SF Symbols and Material Symbols, and how the sets look together.
 - **Radial menu packages.** Their README files were read, not their code.
