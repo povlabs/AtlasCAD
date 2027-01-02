@@ -22,9 +22,6 @@
 namespace atlas {
 namespace {
 
-// Generous for this proof's fixture; bounds what is read and parsed.
-constexpr std::size_t maxInputBytes = 8 * 1024 * 1024;
-
 // Exactly one solid and no lower-level topology outside it.
 bool isSingleSolid(const TopoDS_Shape& shape) {
     if (shape.IsNull()) {
@@ -43,6 +40,8 @@ bool isSingleSolid(const TopoDS_Shape& shape) {
         && !TopExp_Explorer(shape, TopAbs_VERTEX, TopAbs_SOLID).More();
 }
 
+}  // namespace
+
 // OCCT's parser recovers from errors and can accept a cut-off file, so the
 // exchange structure's opening and closing keywords are checked separately.
 bool hasStepEnvelope(const std::string& text) {
@@ -59,8 +58,6 @@ bool hasStepEnvelope(const std::string& text) {
     return text.compare(first, open.size(), open) == 0
         && text.compare(last + 1 - close.size(), close.size(), close) == 0;
 }
-
-}  // namespace
 
 void writeStep(const TopoDS_Shape& shape, const std::filesystem::path& path) {
     if (!isSingleSolid(shape)) {
@@ -106,13 +103,13 @@ void writeStep(const TopoDS_Shape& shape, const std::filesystem::path& path) {
     }
 }
 
-TopoDS_Shape readStep(const std::filesystem::path& path) {
+std::string loadStepText(const std::filesystem::path& path, std::size_t maxBytes) {
     if (!std::filesystem::is_regular_file(path)) {
         throw std::runtime_error("STEP input is missing or not a regular file");
     }
     const auto size = std::filesystem::file_size(path);
-    if (size > maxInputBytes) {
-        throw std::runtime_error("STEP file exceeds the 8 MiB input limit");
+    if (size > maxBytes) {
+        throw std::runtime_error("STEP file exceeds the input limit");
     }
     std::ifstream file(path, std::ios::binary);
     if (!file) {
@@ -129,6 +126,11 @@ TopoDS_Shape readStep(const std::filesystem::path& path) {
         throw std::runtime_error("STEP file changed size while being read");
     }
     text.resize(expected);
+    return text;
+}
+
+TopoDS_Shape readStep(const std::filesystem::path& path, std::size_t maxBytes) {
+    const std::string text = loadStepText(path, maxBytes);
     if (!hasStepEnvelope(text)) {
         throw std::runtime_error("STEP file is empty, truncated or not STEP");
     }
