@@ -24,6 +24,27 @@ struct SceneUniforms {
     uint highlighted;  // face ID, 0 for none
 };
 
+struct BackdropVarying {
+    float4 position [[position]];
+    float height;  // 0 at the bottom, 1 at the top
+};
+
+// One triangle that covers the whole target.
+vertex BackdropVarying backdropVertex(uint id [[vertex_id]])
+{
+    const float2 corner = float2(id == 1 ? 2.0 : 0.0, id == 2 ? 2.0 : 0.0);
+    BackdropVarying out;
+    out.position = float4(corner * 2.0 - 1.0, 0.0, 1.0);
+    out.height = corner.y;
+    return out;
+}
+
+fragment float4 backdropFragment(BackdropVarying in [[stage_in]],
+                                 constant float4 *colors [[buffer(0)]])
+{
+    return mix(colors[1], colors[0], in.height);
+}
+
 struct SurfaceVarying {
     float4 position [[position]];
     float3 normal;

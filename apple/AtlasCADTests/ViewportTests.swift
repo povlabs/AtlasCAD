@@ -294,6 +294,21 @@ final class MeasurementTests: XCTestCase {
         }
     }
 
+    /// One report never mixes two resolutions.
+    func testResizingStopsWithoutAReport() async throws {
+        try await inWindow { controller in
+            let run = Task { try await controller.measureOrbit(seconds: 30) }
+            try await Task.sleep(for: .seconds(1))
+            controller.view.frame.size.width -= 100
+            do {
+                _ = try await run.value
+                XCTFail("expected the run to stop")
+            } catch {
+                XCTAssertEqual(error as? MeasurementError, .resized)
+            }
+        }
+    }
+
     func testCancellingStopsWithoutAReport() async throws {
         try await inWindow { controller in
             let run = Task { try await controller.measureOrbit(seconds: 30) }

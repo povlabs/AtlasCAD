@@ -27,6 +27,9 @@ final class SketchOverlay: UIView {
         backgroundColor = .clear
         isUserInteractionEnabled = false
         contentMode = .redraw
+        _ = registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SketchOverlay, _: UITraitCollection) in
+            view.setNeedsDisplay()
+        }
     }
 
     @available(*, unavailable)
@@ -77,15 +80,15 @@ final class SketchOverlay: UIView {
                 let ends = horizontal
                     ? [SIMD2(low.x * display.grid, at), SIMD2(high.x * display.grid, at)]
                     : [SIMD2(at, low.y * display.grid), SIMD2(at, high.y * display.grid)]
-                let color = UIColor.black.withAlphaComponent(i == 0 ? 0.35 : i.isMultiple(of: 5) ? 0.13 : 0.05)
+                let color = UIColor.adaptive(.black, .white).withAlphaComponent(i == 0 ? 0.35 : i.isMultiple(of: 5) ? 0.13 : 0.05)
                 stroke(ends.compactMap { point(display.frame.world($0)) }, color, 1, context)
             }
         }
     }
 
     private func draw(_ display: SketchDisplay, _ context: CGContext, _ scale: Double) {
-        let free = UIColor(red: 0.05, green: 0.35, blue: 0.90, alpha: 1)
-        let ink = display.isDefined ? UIColor(white: 0.08, alpha: 1) : free
+        let free = UIColor.adaptive(UIColor(red: 0.05, green: 0.35, blue: 0.90, alpha: 1), UIColor(hex: 0x62acff))
+        let ink = display.isDefined ? UIColor.adaptive(UIColor(white: 0.08, alpha: 1), UIColor(hex: 0xf6f7fb)) : free
         let chosen = UIColor.systemOrange
         let sketch = display.sketch
 
@@ -101,7 +104,7 @@ final class SketchOverlay: UIView {
         for (ref, position) in sketch.points {
             guard let at = point(display.frame.world(position)) else { continue }
             let selected = display.selection.contains(ref)
-            dot(at, selected ? 6 : 3.5, selected ? chosen : ref == .origin ? .darkGray : ink, context)
+            dot(at, selected ? 6 : 3.5, selected ? chosen : ref == .origin ? .adaptive(.darkGray, .lightGray) : ink, context)
         }
         if let snap = display.snap, let at = point(display.frame.world(snap)) {
             context.setStrokeColor(chosen.cgColor)
@@ -155,7 +158,7 @@ final class SketchOverlay: UIView {
         var frame = CGRect(x: at.x - size.width / 2 - 6, y: at.y - 32, width: size.width + 12, height: size.height + 6)
         // Labels of neighbouring dimensions step aside.
         while labels.contains(where: { $0.frame.intersects(frame) }) { frame.origin.y -= frame.height + 2 }
-        UIColor.white.withAlphaComponent(0.92).setFill()
+        UIColor.adaptive(.white, UIColor(hex: 0x1b2028)).withAlphaComponent(0.92).setFill()
         UIBezierPath(roundedRect: frame, cornerRadius: 5).fill()
         text.draw(at: CGPoint(x: frame.minX + 6, y: frame.minY + 3), withAttributes: attributes)
         return frame

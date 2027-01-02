@@ -34,24 +34,24 @@
         }
       }
     },
-    "Both sides": {
+    "Blind": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İki yön"
+            "value": "Kör"
           }
         }
       }
     },
-    "Can still move: %lld": {
+    "Boss-Extrude%lld": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Serbestlik: %lld"
+            "value": "Yükseklik-Ekstrüzyon%lld"
           }
         }
       }
@@ -63,17 +63,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vazgeç"
-          }
-        }
-      }
-    },
-    "Choose where to draw your first sketch, or import a STEP file.": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İlk çizimini nereye yapacağını seç ya da bir STEP dosyası içe aktar."
           }
         }
       }
@@ -100,6 +89,61 @@
         }
       }
     },
+    "Close commands": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komutları kapat"
+          }
+        }
+      }
+    },
+    "Close design tree": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasarım ağacını kapat"
+          }
+        }
+      }
+    },
+    "Coincident": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştir"
+          }
+        }
+      }
+    },
+    "Construction Geometry": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yardımcı çizgi"
+          }
+        }
+      }
+    },
+    "Corner Rectangle": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Köşe ile Dikdörtgen"
+          }
+        }
+      }
+    },
     "Cut": {
       "extractionState": "manual",
       "localizations": {
@@ -107,6 +151,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kes"
+          }
+        }
+      }
+    },
+    "Cut-Extrude%lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kes%lld"
+          }
+        }
+      }
+    },
+    "Decrease depth": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derinliği azalt"
+          }
+        }
+      }
+    },
+    "Degrees of freedom: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serbestlik derecesi: %lld"
           }
         }
       }
@@ -133,6 +210,17 @@
         }
       }
     },
+    "Depth": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derinlik"
+          }
+        }
+      }
+    },
     "Diameter": {
       "extractionState": "manual",
       "localizations": {
@@ -151,17 +239,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapat"
-          }
-        }
-      }
-    },
-    "Distance": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesafe"
           }
         }
       }
@@ -221,13 +298,24 @@
         }
       }
     },
-    "Edit sketch": {
+    "Edit Sketch": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çizimi düzenle"
+            "value": "Çizimi Düzenle"
+          }
+        }
+      }
+    },
+    "Enter every size as a number above 0, or skip the sizes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her ölçüyü 0'dan büyük bir sayı olarak gir ya da ölçüleri geç."
           }
         }
       }
@@ -254,6 +342,39 @@
         }
       }
     },
+    "Evaluate": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değerlendir"
+          }
+        }
+      }
+    },
+    "Exit Sketch": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çizimden Çık"
+          }
+        }
+      }
+    },
+    "Export": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dışa aktar"
+          }
+        }
+      }
+    },
     "Export STEP": {
       "extractionState": "manual",
       "localizations": {
@@ -276,24 +397,35 @@
         }
       }
     },
-    "Extrude": {
+    "Extruded Boss/Base": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Katı"
+            "value": "Ekstrüze Yükseklik/Taban"
           }
         }
       }
     },
-    "Finish sketch": {
+    "Extruded Cut": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çizimi bitir"
+            "value": "Ekstrüzyon ile Kesme"
+          }
+        }
+      }
+    },
+    "Features": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsurlar"
           }
         }
       }
@@ -331,24 +463,24 @@
         }
       }
     },
-    "Front plane": {
+    "Front Plane": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ön düzlem"
+            "value": "Ön Düzlem"
           }
         }
       }
     },
-    "Fully defined": {
+    "Fully Defined": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tam tanımlı"
+            "value": "Tamamen Tanımlı"
           }
         }
       }
@@ -360,17 +492,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "GPU"
-          }
-        }
-      }
-    },
-    "Guide line": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yardımcı çizgi"
           }
         }
       }
@@ -408,13 +529,13 @@
         }
       }
     },
-    "Imported": {
+    "Imported%lld": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İçe aktarıldı"
+            "value": "İçe Aktarılan%lld"
           }
         }
       }
@@ -430,13 +551,13 @@
         }
       }
     },
-    "Join": {
+    "Increase depth": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Birleştir"
+            "value": "Derinliği artır"
           }
         }
       }
@@ -496,6 +617,17 @@
         }
       }
     },
+    "Mid Plane": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orta Düzlem"
+          }
+        }
+      }
+    },
     "Millimetres": {
       "extractionState": "manual",
       "localizations": {
@@ -503,17 +635,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Milimetre"
-          }
-        }
-      }
-    },
-    "More": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diğer"
           }
         }
       }
@@ -551,13 +672,24 @@
         }
       }
     },
-    "One side": {
+    "Open commands": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tek yön"
+            "value": "Komutları aç"
+          }
+        }
+      }
+    },
+    "Open design tree": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasarım ağacını aç"
           }
         }
       }
@@ -628,6 +760,17 @@
         }
       }
     },
+    "Part size": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parça boyutu"
+          }
+        }
+      }
+    },
     "Parts": {
       "extractionState": "manual",
       "localizations": {
@@ -650,17 +793,6 @@
         }
       }
     },
-    "Point on curve": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eğri üzerinde"
-          }
-        }
-      }
-    },
     "Problem": {
       "extractionState": "manual",
       "localizations": {
@@ -668,17 +800,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sorun"
-          }
-        }
-      }
-    },
-    "Rectangle": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dikdörtgen"
           }
         }
       }
@@ -727,13 +848,13 @@
         }
       }
     },
-    "Right plane": {
+    "Right Plane": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sağ düzlem"
+            "value": "Sağ Düzlem"
           }
         }
       }
@@ -756,6 +877,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seç"
+          }
+        }
+      }
+    },
+    "Select a plane or a flat face": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir düzlem veya düz bir yüzey seç"
           }
         }
       }
@@ -793,13 +925,24 @@
         }
       }
     },
-    "Sketch on this face": {
+    "Sketch": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu yüzeye çizim yap"
+            "value": "Çizim"
+          }
+        }
+      }
+    },
+    "Sketch%lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çizim%lld"
           }
         }
       }
@@ -815,6 +958,17 @@
         }
       }
     },
+    "Smart Dimension": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı Ölçümlendirme"
+          }
+        }
+      }
+    },
     "Something went wrong": {
       "extractionState": "manual",
       "localizations": {
@@ -822,28 +976,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir sorun oluştu"
-          }
-        }
-      }
-    },
-    "Step %lld: %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adım %lld: %@"
-          }
-        }
-      }
-    },
-    "Steps": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adımlar"
           }
         }
       }
@@ -870,13 +1002,13 @@
         }
       }
     },
-    "Tap a flat face to draw on it, or use": {
+    "Tap a line, a circle, a point or two points, then Smart Dimension.": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çizim için düz bir yüzeye dokun ya da şunu kullan:"
+            "value": "Bir çizgiye, daireye, noktaya veya iki noktaya dokun, sonra Akıllı Ölçümlendirme komutunu seç."
           }
         }
       }
@@ -888,6 +1020,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seçmek için çizgiye veya noktaya dokun. Taşımak için noktayı sürükle. Değiştirmek için ölçüye dokun."
+          }
+        }
+      }
+    },
+    "The 3D view changed size, so the measurement was stopped.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3B görünümün boyutu değişti, bu yüzden ölçüm durduruldu."
           }
         }
       }
@@ -1020,17 +1163,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geçici dosya zaten bulunduğu için dışa aktarma durduruldu."
-          }
-        }
-      }
-    },
-    "The face of this sketch is not visible in the finished part.": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu çizimin yüzeyi bitmiş parçada görünmüyor."
           }
         }
       }
@@ -1189,13 +1321,13 @@
         }
       }
     },
-    "Through all": {
+    "Through All": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Boydan boya"
+            "value": "Tümünden"
           }
         }
       }
@@ -1211,13 +1343,24 @@
         }
       }
     },
-    "Top plane": {
+    "Top Plane": {
       "extractionState": "manual",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Üst düzlem"
+            "value": "Üst Düzlem"
+          }
+        }
+      }
+    },
+    "Under Defined": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksik Tanımlı"
           }
         }
       }
@@ -1240,6 +1383,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dikey"
+          }
+        }
+      }
+    },
+    "Volume": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacim"
           }
         }
       }
@@ -1284,17 +1438,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parçaların burada görünecek. Bu iPad'de kalır ve internetsiz çalışırlar."
-          }
-        }
-      }
-    },
-    "all": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "tümü"
           }
         }
       }

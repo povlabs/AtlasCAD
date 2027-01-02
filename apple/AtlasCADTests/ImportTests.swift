@@ -185,6 +185,30 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), before)
     }
 
+    func testTheCommandNeedsAnIdleEmptyPart() async throws {
+        let url = try library.create(named: "New")
+        let model = EditorModel(url: url, library: library, kernel: KernelService(stagingRoot: staging))
+        XCTAssertFalse(model.canImport)  // not open yet
+        await model.open()
+        XCTAssertTrue(model.canImport)
+        model.newSketch(on: .xy)
+        XCTAssertFalse(model.canImport)
+        model.cancelSketch()
+        XCTAssertTrue(model.canImport)
+
+        // A command that waits for a plane gives way to the import.
+        model.beginSketch()
+        XCTAssertTrue(model.isChoosingPlane)
+        model.importSTEP(from: try stepFile())
+        XCTAssertFalse(model.isChoosingPlane)
+        XCTAssertFalse(model.canImport)  // busy
+        try await settle(model) { model.isIdle && model.document.features.count == 1 }
+        XCTAssertFalse(model.canImport)
+        model.undo()
+        try await settle(model) { model.isIdle && model.document.features.isEmpty }
+        XCTAssertTrue(model.canImport)
+    }
+
     func testAnImportHasNothingToEdit() async throws {
         let (model, url) = try await openImportedPart()
         let document = model.document, id = document.features[0].id
