@@ -15,7 +15,7 @@ struct SizeOffer: Equatable, Identifiable {
 /// One sketch being edited. Nothing reaches the document until it is finished.
 /// Holds no views, so tests can drive it with sketch coordinates.
 struct SketchSession {
-    /// The feature whose sketch this is, or nil for a new one.
+    /// The feature whose sketch this is, or the unused sketch itself. Nil for a new one.
     let feature: UInt32?
     let plane: SketchPlane
     let frame: PlaneFrame

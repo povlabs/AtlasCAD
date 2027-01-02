@@ -24,6 +24,11 @@ final class KernelService: Sendable {
         try await run { try KernelModel.sketchFrame(of: id, in: document) }
     }
 
+    func unusedSketchFrames(in document: PartDocument) async throws -> [UInt32: PlaneFrame] {
+        guard !document.sketches.isEmpty else { return [:] }
+        return try await run { try KernelModel.unusedSketchFrames(in: document) }
+    }
+
     /// Imports a private copy, so that another app cannot change the file while the
     /// core reads it. `url` may come from the system file picker.
     func importSTEP(at url: URL) async throws -> ImportedSolid {
@@ -61,6 +66,9 @@ final class KernelService: Sendable {
     /// replaces `target`. A failure leaves an existing file as it was.
     func exportSTEP(_ document: PartDocument, to target: URL) async throws {
         try await run { [stagingRoot] in
+            guard !document.features.isEmpty else {
+                throw KernelError(kind: .noSolid, diagnostic: "the part has no features")
+            }
             let model = try KernelModel.build(document)
             let files = FileManager.default
             let folder = stagingRoot.appendingPathComponent(

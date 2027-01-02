@@ -45,6 +45,44 @@ final class WorkspaceTests: XCTestCase {
         model.edit { try $0.end(b, reach: 1, grid: 1) }
     }
 
+    private func open(_ document: PartDocument) async throws -> (model: EditorModel, url: URL) {
+        let url = library.folder.appendingPathComponent("Part \(UUID().uuidString).atlascad")
+        try library.save(document, to: url, replacing: nil)
+        return (await reopen(url), url)
+    }
+
+    private func reopen(_ url: URL) async -> EditorModel {
+        let model = EditorModel(url: url, library: library)
+        await model.open()
+        XCTAssertNil(model.notice)
+        return model
+    }
+
+    /// From the origin, with its width as a dimension.
+    private func rectangle(_ width: Double, _ height: Double) throws -> Sketch {
+        var sketch = Sketch()
+        let ids = try XCTUnwrap(sketch.addRectangle(from: Snap(position: .zero, point: .origin),
+                                                    to: Snap(position: SIMD2(width, height))))
+        _ = sketch.setDimension(.distance, .curve(ids[0]), .curve(ids[0]), to: width)
+        return sketch
+    }
+
+    /// A 40 x 30 x 20 mm block, if asked for, and one unused sketch for each size.
+    private func part(block: Bool = false, sketches sizes: [Double] = []) throws -> PartDocument {
+        var document = PartDocument()
+        if block {
+            let id = document.makeID()
+            document.put(PartFeature(id: id, plane: .xy, sketch: try rectangle(40, 30), distance: 20))
+        }
+        for size in sizes {
+            let id = document.makeID()
+            document.put(PartSketch(id: id, plane: .xy, sketch: try rectangle(size, size)))
+        }
+        return document
+    }
+
+    private let planes: [TreeItem] = [.part, .plane(.xz), .plane(.xy), .plane(.yz)]
+
     // MARK: Tabs
 
     func testSketchesOpenTheSketchTab() async throws {
@@ -75,6 +113,11 @@ final class WorkspaceTests: XCTestCase {
         draw(model, .circle, .zero, SIMD2(5, 0))
         model.tab = .evaluate
         model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.tab, .features)
+        model.tab = .evaluate
+        model.beginExtrude(.add)
+        XCTAssertNotNil(model.draft)
         XCTAssertEqual(model.tab, .features)
     }
 
@@ -116,6 +159,21 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(document.sketchName(nil).suffix(1), "3")
     }
 
+    func testUnusedSketchesComeLastAndKeepTheirNumbers() throws {
+        var document = try part(block: true, sketches: [10, 20])
+        let ids = document.sketches.map(\.id), block = document.features[0].id
+        XCTAssertEqual(document.tree, planes + [.feature(block), .sketch(of: block),
+                                                .unusedSketch(ids[0]), .unusedSketch(ids[1])])
+        XCTAssertEqual(ids.map { String(document.sketchName($0).suffix(1)) }, ["2", "3"])
+        let later = try XCTUnwrap(document.unusedSketch(ids[1]))
+        document.put(PartFeature(id: later.id, plane: later.plane, sketch: later.sketch))
+        XCTAssertNil(document.unusedSketch(ids[1]))
+        XCTAssertEqual(document.tree, planes + [.feature(block), .sketch(of: block),
+                                                .feature(ids[1]), .sketch(of: ids[1]), .unusedSketch(ids[0])])
+        XCTAssertEqual(ids.map { String(document.sketchName($0).suffix(1)) }, ["2", "3"])
+        XCTAssertEqual(document.sketchName(nil).suffix(1), "4")
+    }
+
     // MARK: Planes
 
     func testAPlaneIsSelectedFirstAndSketchedOnSecond() async throws {
@@ -147,6 +205,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(model.session?.plane, .xy)
         draw(model, .circle, SIMD2(20, 12), SIMD2(23, 12))
         model.finishSketch()
+        try await settle(model) { model.draft != nil }
         XCTAssertEqual(model.draft?.feature.operation, .cut)
         XCTAssertEqual(model.draft?.feature.extent, .throughAll)
     }
@@ -165,11 +224,299 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertFalse(model.isChoosingPlane)
         model.cancelDraft()
 
-        // The cut is forgotten, so a plain sketch on a plane adds.
+        // The cut is forgotten, so finishing a plain sketch opens no settings.
         model.newSketch(on: .xy)
         draw(model, .circle, .zero, SIMD2(5, 0))
         model.finishSketch()
-        XCTAssertEqual(model.draft?.feature.operation, .add)
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.draft)
+        XCTAssertEqual(model.document.sketches.count, 1)
+    }
+
+    // MARK: Finishing a sketch
+
+    func testFinishingANewSketchSavesSelectsAndShowsIt() async throws {
+        let model = try await openEmpty()
+        model.beginSketch()
+        model.selectPlane(.xz)
+        draw(model, .rectangle, .zero, SIMD2(30, 20))
+        let drawn = try XCTUnwrap(model.session?.sketch)
+        model.showsTree = false
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.session)
+        XCTAssertNil(model.draft)
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(model.tab, .features)
+        XCTAssertTrue(model.showsTree)
+        let id = try XCTUnwrap(model.document.sketches.first).id
+        XCTAssertEqual(model.selectedSketch, id)
+        XCTAssertEqual(model.document.tree, planes + [.unusedSketch(id)])
+
+        let frame = try XCTUnwrap(KernelModel.basePlane(.xz))
+        let again = await reopen(model.url)
+        XCTAssertEqual(again.document, model.document)
+        XCTAssertEqual(again.document.tree, planes + [.unusedSketch(id)])
+        XCTAssertEqual(again.document.sketches, [PartSketch(id: id, plane: .xz, sketch: drawn)])
+        for (editor, isSelected) in [(model, true), (again, false)] {
+            let overlay = try XCTUnwrap(editor.viewport).overlay
+            XCTAssertNil(overlay.sketch)
+            XCTAssertEqual(overlay.finished,
+                           [FinishedSketch(id: id, frame: frame, sketch: drawn, isSelected: isSelected)])
+            // It reaches the screen.
+            overlay.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+            func picture() -> Data {
+                UIGraphicsImageRenderer(bounds: overlay.bounds).pngData { _ in overlay.draw(overlay.bounds) }
+            }
+            let shown = picture()
+            overlay.finished = []
+            XCTAssertNotEqual(shown, picture())
+        }
+    }
+
+    func testAnUnusedSketchOnAFaceIsShownThere() async throws {
+        let (model, url, document) = try await openFlange()
+        let viewport = try XCTUnwrap(model.viewport)
+        viewport.view.frame = CGRect(x: 0, y: 0, width: 600, height: 600)
+        // The top of the plate, near the corner that faces the viewer.
+        let point = try XCTUnwrap(viewport.camera.project(SIMD3(36, -21, 12), viewport: viewport.view.bounds.size))
+        viewport.onTap?(point)
+        let top = SketchPlane.face(FaceName(feature: document.features[0].id, role: .end, entity: 0))
+        XCTAssertEqual(model.selectedPlane, top)
+        model.beginSketch()
+        draw(model, .circle, SIMD2(30, -15), SIMD2(33, -15))
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        let again = await reopen(url)
+        for editor in [model, again] {
+            let shown = try XCTUnwrap(editor.viewport).overlay.finished
+            XCTAssertEqual(shown.count, 1)
+            XCTAssertEqual(editor.document.sketches.first?.plane, top)
+            XCTAssertEqual(try XCTUnwrap(shown.first).frame.origin.z, 12, accuracy: 1e-9)
+        }
+    }
+
+    func testFitViewShowsAWholeLargeSketch() async throws {
+        let model = try await openEmpty()
+        let size = CGSize(width: 500, height: 800)
+        try XCTUnwrap(model.viewport).view.frame = CGRect(origin: .zero, size: size)
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(300, 200))
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        let frame = try XCTUnwrap(KernelModel.basePlane(.xy))
+        let again = await reopen(model.url)
+        for editor in [model, again] {
+            let camera = try XCTUnwrap(editor.viewport).camera
+            for corner in [SIMD2(0.0, 0.0), SIMD2(300, 0), SIMD2(300, 200), SIMD2(0, 200)] {
+                let point = try XCTUnwrap(camera.project(frame.world(corner), viewport: size))
+                XCTAssertTrue(CGRect(origin: .zero, size: size).contains(point), "\(corner) at \(point)")
+            }
+        }
+    }
+
+    /// Nothing may change a sketch while it is being saved.
+    func testASketchBeingSavedCannotChange() async throws {
+        let model = try await openEmpty()
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(30, 20))
+        let drawn = try XCTUnwrap(model.session?.sketch)
+        model.finishSketch()
+        XCTAssertFalse(model.canFinishSketch)
+        XCTAssertFalse(model.canUndo)
+        model.undo()
+        draw(model, .circle, SIMD2(50, 50), SIMD2(55, 50))
+        model.cancelSketch()
+        model.finishSketch()
+        XCTAssertEqual(model.session?.sketch, drawn)
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document.sketches.map(\.sketch), [drawn])
+        model.undo()
+        try await settle(model) { model.isIdle && model.document.sketches.isEmpty }
+        XCTAssertFalse(model.canUndo)
+    }
+
+    // MARK: Using an unused sketch
+
+    func testOneTapExtrudesTheSketchJustFinished() async throws {
+        for operation in [PartFeature.Operation.add, .cut] {
+            let (model, _) = try await open(try part(block: operation == .cut))
+            model.newSketch(on: .xy)
+            draw(model, .rectangle, .zero, SIMD2(30, 20))
+            model.finishSketch()
+            try await settle(model) { model.isIdle }
+            let sketch = try XCTUnwrap(model.document.sketches.first)
+            model.beginExtrude(operation)
+            XCTAssertFalse(model.isChoosingPlane)
+            XCTAssertEqual(model.draft?.feature.id, sketch.id)
+            XCTAssertEqual(model.draft?.feature.sketch, sketch.sketch)
+            XCTAssertEqual(model.draft?.feature.operation, operation)
+            XCTAssertEqual(model.draft?.feature.extent, operation == .cut ? .throughAll : .oneSide)
+            try await settle(model) { model.draft?.isChecked == true }
+            let volume = operation == .cut ? (40.0 * 30 - 30 * 20) * 20 : 30.0 * 20 * 10
+            XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume, accuracy: 0.01)
+            XCTAssertEqual(model.viewport?.overlay.finished, [])  // the settings show it
+            model.cancelDraft()
+            XCTAssertEqual(model.viewport?.overlay.finished.map(\.id), [sketch.id])
+        }
+    }
+
+    /// The command comes first, or while the sketch is open. Cancelling keeps the drawing.
+    func testACommandLeadsToItsSettingsAndCancellingKeepsTheSketch() async throws {
+        for operation in [PartFeature.Operation.add, .cut] {
+            for commandFirst in [true, false] {
+                let document = try part(block: true)
+                let (model, url) = try await open(document)
+                if commandFirst {
+                    model.beginExtrude(operation)
+                    model.selectPlane(.xy)
+                } else {
+                    model.newSketch(on: .xy)
+                }
+                draw(model, .circle, SIMD2(20, 15), SIMD2(25, 15))
+                let drawn = try XCTUnwrap(model.session?.sketch)
+                if commandFirst { model.finishSketch() } else { model.beginExtrude(operation) }
+                try await settle(model) { model.draft != nil }
+                XCTAssertNil(model.session)
+                XCTAssertEqual(model.draft?.feature.operation, operation)
+                XCTAssertEqual(model.draft?.feature.sketch, drawn)
+                XCTAssertEqual(model.draft?.feature.plane, .xy)
+
+                model.cancelDraft()
+                try await settle(model) { model.isIdle }
+                XCTAssertEqual(model.document.features, document.features)
+                XCTAssertEqual(model.document.sketches.map(\.sketch), [drawn])
+                XCTAssertEqual(try library.load(url).document, model.document)
+            }
+        }
+    }
+
+    func testExtrudingASavedSketchLaterTakesOnlyThatOne() async throws {
+        let (model, url) = try await open(try part(sketches: [10, 20]))
+        let ids = model.document.sketches.map(\.id)
+        model.selectSketch(ids[1])
+        XCTAssertEqual(model.selectedSketch, ids[1])
+        model.beginExtrude(.add)
+        try await settle(model) { model.draft?.isChecked == true }
+        model.acceptDraft()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, 20 * 20 * 10, accuracy: 0.01)
+        let again = await reopen(url)
+        for editor in [model, again] {
+            XCTAssertEqual(editor.document.tree,
+                           planes + [.feature(ids[1]), .sketch(of: ids[1]), .unusedSketch(ids[0])])
+            XCTAssertEqual(ids.map { String(editor.document.sketchName($0).suffix(1)) }, ["1", "2"])
+        }
+    }
+
+    func testAWaitingExtrudeTakesATappedSketch() async throws {
+        let (model, _) = try await open(try part(sketches: [10]))
+        let id = model.document.sketches[0].id
+        // The plain Sketch command still needs a plane.
+        model.beginSketch()
+        let plain = try XCTUnwrap(model.choice).prompt
+        model.selectSketch(id)
+        XCTAssertTrue(model.isChoosingPlane)
+        XCTAssertNil(model.draft)
+        model.cancelPlaneChoice()
+        model.selectSketch(id)  // a second tap deselects
+        XCTAssertNil(model.selectedSketch)
+
+        model.beginExtrude(.add)
+        XCTAssertNotEqual(try XCTUnwrap(model.choice).prompt, plain)
+        model.selectSketch(id)
+        XCTAssertFalse(model.isChoosingPlane)
+        XCTAssertEqual(model.draft?.feature.id, id)
+    }
+
+    func testEditingAnUnusedSketchKeepsItTheSameOne() async throws {
+        let (model, url) = try await open(try part(sketches: [10, 20]))
+        let ids = model.document.sketches.map(\.id)
+        model.editSketch(of: ids[0])
+        try await settle(model) { model.session != nil }
+        XCTAssertEqual(model.session?.feature, ids[0])
+        let width = try XCTUnwrap(model.session?.sketch.constraints.first { $0.kind == .distance })
+        model.edit { try $0.setValue(50, of: width.id) }
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.draft)
+        XCTAssertEqual(model.selectedSketch, ids[0])
+        let saved = try library.load(url).document
+        XCTAssertEqual(saved, model.document)
+        XCTAssertEqual(saved.sketches.map(\.id), ids)
+        XCTAssertEqual(saved.sketches[0].sketch.constraints.first { $0.id == width.id }?.value, 50)
+    }
+
+    func testAnUnusedSketchIsDeletedAndRestored() async throws {
+        let document = try part(sketches: [10, 20])
+        let (model, url) = try await open(document)
+        model.deleteSketch(document.sketches[0].id)
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document.tree, planes + [.unusedSketch(document.sketches[1].id)])
+        XCTAssertEqual(try library.load(url).document, model.document)
+        model.undo()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document, document)
+        XCTAssertEqual(try library.load(url).document, document)
+    }
+
+    func testFinishingIsOneUndoStep() async throws {
+        let model = try await openEmpty()
+        let empty = model.document
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(30, 20))
+        draw(model, .circle, SIMD2(10, 10), SIMD2(13, 10))
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        let finished = model.document
+        model.undo()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document, empty)
+        XCTAssertEqual(model.viewport?.overlay.finished, [])
+        XCTAssertNil(model.selectedSketch)
+        XCTAssertEqual(try library.load(model.url).document, empty)
+        model.redo()
+        try await settle(model) { model.isIdle }
+        XCTAssertEqual(model.document, finished)
+        XCTAssertEqual(model.viewport?.overlay.finished.count, 1)
+        XCTAssertEqual(try library.load(model.url).document, finished)
+    }
+
+    // MARK: A part without a solid
+
+    func testAPartWithOnlySketchesOpensAndGrows() async throws {
+        let (model, url) = try await open(try part(sketches: [10]))
+        XCTAssertTrue(model.isIdle)
+        XCTAssertNil(model.mesh)
+        model.newSketch(on: .yz)
+        draw(model, .circle, .zero, SIMD2(5, 0))
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.notice)
+        let again = await reopen(url)
+        XCTAssertEqual(again.document, model.document)
+        XCTAssertEqual(again.document.sketches.map(\.plane), [.xy, .yz])
+    }
+
+    func testAPartWithoutASolidSaysSo() async throws {
+        let (model, url) = try await open(try part(sketches: [10]))
+        let target = url.deletingPathExtension().appendingPathExtension("step")
+        let earlier = Data("earlier export".utf8)
+        try earlier.write(to: target)
+        XCTAssertEqual(model.exportObstacle, .noSolid)
+        XCTAssertEqual(model.exportObstacle?.text, String(localized: "The part has no solid yet."))
+        XCTAssertEqual(model.noSolidMessage, model.exportObstacle?.text)
+        model.exportSTEP()
+        XCTAssertTrue(model.isIdle)
+        XCTAssertEqual(try Data(contentsOf: target), earlier)
+
+        model.selectSketch(model.document.sketches[0].id)
+        model.beginExtrude(.add)
+        try await settle(model) { model.draft?.isChecked == true }
+        model.acceptDraft()
+        try await settle(model) { model.isIdle }
+        XCTAssertNil(model.noSolidMessage)
+        XCTAssertNil(model.exportObstacle)
     }
 
     // MARK: Extrude commands
@@ -184,6 +531,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertNotNil(model.session)
         draw(model, .rectangle, .zero, SIMD2(30, 20))
         model.beginExtrude(.add)
+        try await settle(model) { model.draft != nil }
         XCTAssertNil(model.session)
         XCTAssertEqual(model.draft?.feature.operation, .add)
         XCTAssertEqual(model.draft?.feature.extent, .oneSide)
@@ -220,26 +568,30 @@ final class WorkspaceTests: XCTestCase {
 
     func testOnlyConfirmedSettingsReachTheTree() async throws {
         let model = try await openEmpty()
-        let empty = model.document.tree
+        model.newSketch(on: .xy)
+        draw(model, .rectangle, .zero, SIMD2(30, 20))
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        let id = try XCTUnwrap(model.document.sketches.first).id
         for confirms in [false, true] {
-            model.newSketch(on: .xy)
-            draw(model, .rectangle, .zero, SIMD2(30, 20))
-            model.finishSketch()
+            if model.selectedSketch == nil { model.selectSketch(id) }
+            model.beginExtrude(.add)
             try await settle(model) { model.draft?.isChecked == true }
-            XCTAssertEqual(model.document.tree, empty)
+            XCTAssertEqual(model.document.tree, planes + [.unusedSketch(id)])
             if confirms { model.acceptDraft() } else { model.cancelDraft() }
             try await settle(model) { model.isIdle }
-            guard confirms else { XCTAssertEqual(model.document.tree, empty); continue }
-            let id = try XCTUnwrap(model.document.features.first).id
-            XCTAssertEqual(model.document.tree, empty + [.feature(id), .sketch(of: id)])
+            XCTAssertEqual(model.document.tree,
+                           planes + (confirms ? [.feature(id), .sketch(of: id)] : [.unusedSketch(id)]))
         }
     }
 
     /// Confirm, Exit Sketch and the extrude commands take the sizes on screen.
     func testFinishingKeepsTypedSizes() async throws {
         let model = try await openEmpty()
-        let finishes: [(EditorModel) -> Void] = [{ $0.finishSketch() }, { $0.beginExtrude(.add) }]
-        for finish in finishes {
+        for withCommand in [false, true] {
+            func finish(_ model: EditorModel) {
+                if withCommand { model.beginExtrude(.add) } else { model.finishSketch() }
+            }
             model.newSketch(on: .xy)
             draw(model, .rectangle, .zero, SIMD2(30, 20))
             let offers = try XCTUnwrap(model.session?.offers)
@@ -252,6 +604,10 @@ final class WorkspaceTests: XCTestCase {
             XCTAssertEqual(model.session?.typed[offers[0].id], "40")
             model.edit { $0.typed[offers[1].id] = "30" }
             finish(model)
+            if !withCommand {
+                try await settle(model) { model.isIdle }
+                model.beginExtrude(.add)
+            }
             try await settle(model) { model.draft?.isChecked == true }
             XCTAssertEqual(try XCTUnwrap(model.mesh).volume, 40 * 30 * 10, accuracy: 0.01)
             model.cancelDraft()
@@ -269,10 +625,11 @@ final class WorkspaceTests: XCTestCase {
                 model.edit { $0.dismissOffers() }
             }
             model.finishSketch()
-            let sketch = try XCTUnwrap(model.draft?.feature.sketch)
+            try await settle(model) { model.isIdle }
+            let sketch = try XCTUnwrap(model.document.sketches.last).sketch
             XCTAssertFalse(sketch.constraints.contains { $0.kind.hasValue })
-            model.cancelDraft()
         }
+        XCTAssertEqual(model.document.sketches.count, 2)
     }
 
     // MARK: Sketch commands
@@ -347,6 +704,8 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(model.session?.tool, .select)
         XCTAssertEqual(model.status, .fully)
         model.finishSketch()
+        try await settle(model) { model.isIdle }
+        model.beginExtrude(.add)
         try await settle(model) { model.draft?.isChecked == true }
         XCTAssertEqual(try XCTUnwrap(model.mesh).volume, 40 * 30 * 10, accuracy: 0.01)
     }
@@ -501,14 +860,73 @@ final class WorkspaceTests: XCTestCase {
 
     func testOpeningAPartFrom01LeavesItsFileAlone() async throws {
         let url = library.folder.appendingPathComponent("Old.atlascad")
-        let text = String(decoding: try Demo.flange().encoded(), as: UTF8.self)
-        let before = Data(text.replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : 1").utf8)
-        XCTAssertNotEqual(before, Data(text.utf8))
+        let before = Data(Self.partFrom01.utf8)
         try before.write(to: url)
-        let model = EditorModel(url: url, library: library)
-        await model.open()
-        XCTAssertNil(model.notice)
-        XCTAssertEqual(model.document.features.count, 4)
+        let model = await reopen(url)
+        XCTAssertEqual(model.document.tree,
+                       planes + [.feature(1), .sketch(of: 1), .feature(2), .sketch(of: 2)])
+        XCTAssertEqual(model.document.features.map(\.operation), [.add, .cut])
+        let volume = 24_000 - 500 * Double.pi
+        XCTAssertEqual(try XCTUnwrap(model.mesh).volume, volume, accuracy: 1e-6 * volume)
         XCTAssertEqual(try Data(contentsOf: url), before)
     }
+
+    /// A 40 x 30 x 20 mm block with a 10 mm hole through its top face, in the format
+    /// of version 1. Never make this with today's encoder.
+    private static let partFrom01 = """
+        {
+          "features" : [
+            {
+              "distance" : 20,
+              "extent" : 1,
+              "id" : 1,
+              "operation" : 1,
+              "plane" : {"xy" : {}},
+              "reversed" : false,
+              "sketch" : {
+                "constraints" : [
+                  {"a" : {"entity" : 1, "role" : 2}, "b" : {"entity" : 2, "role" : 1}, "id" : 5, "kind" : 1, "value" : 0},
+                  {"a" : {"entity" : 1, "role" : 0}, "b" : {"entity" : 1, "role" : 0}, "id" : 6, "kind" : 2, "value" : 0},
+                  {"a" : {"entity" : 2, "role" : 2}, "b" : {"entity" : 3, "role" : 1}, "id" : 7, "kind" : 1, "value" : 0},
+                  {"a" : {"entity" : 2, "role" : 0}, "b" : {"entity" : 2, "role" : 0}, "id" : 8, "kind" : 3, "value" : 0},
+                  {"a" : {"entity" : 3, "role" : 2}, "b" : {"entity" : 4, "role" : 1}, "id" : 9, "kind" : 1, "value" : 0},
+                  {"a" : {"entity" : 3, "role" : 0}, "b" : {"entity" : 3, "role" : 0}, "id" : 10, "kind" : 2, "value" : 0},
+                  {"a" : {"entity" : 4, "role" : 2}, "b" : {"entity" : 1, "role" : 1}, "id" : 11, "kind" : 1, "value" : 0},
+                  {"a" : {"entity" : 4, "role" : 0}, "b" : {"entity" : 4, "role" : 0}, "id" : 12, "kind" : 3, "value" : 0},
+                  {"a" : {"entity" : 1, "role" : 1}, "b" : {"entity" : 0, "role" : 0}, "id" : 13, "kind" : 1, "value" : 0},
+                  {"a" : {"entity" : 1, "role" : 0}, "b" : {"entity" : 1, "role" : 0}, "id" : 14, "kind" : 9, "value" : 40},
+                  {"a" : {"entity" : 2, "role" : 0}, "b" : {"entity" : 2, "role" : 0}, "id" : 15, "kind" : 9, "value" : 30}
+                ],
+                "entities" : [
+                  {"id" : 1, "isConstruction" : false, "shape" : {"line" : {"end" : [40, 0], "start" : [0, 0]}}},
+                  {"id" : 2, "isConstruction" : false, "shape" : {"line" : {"end" : [40, 30], "start" : [40, 0]}}},
+                  {"id" : 3, "isConstruction" : false, "shape" : {"line" : {"end" : [0, 30], "start" : [40, 30]}}},
+                  {"id" : 4, "isConstruction" : false, "shape" : {"line" : {"end" : [0, 0], "start" : [0, 30]}}}
+                ],
+                "nextID" : 16
+              }
+            },
+            {
+              "distance" : 10,
+              "extent" : 3,
+              "id" : 2,
+              "operation" : 2,
+              "plane" : {"face" : {"_0" : {"entity" : 0, "feature" : 1, "role" : 2}}},
+              "reversed" : false,
+              "sketch" : {
+                "constraints" : [
+                  {"a" : {"entity" : 1, "role" : 0}, "b" : {"entity" : 1, "role" : 0}, "id" : 2, "kind" : 12, "value" : 10}
+                ],
+                "entities" : [
+                  {"id" : 1, "isConstruction" : false, "shape" : {"circle" : {"center" : [20, 15], "radius" : 5}}}
+                ],
+                "nextID" : 3
+              }
+            }
+          ],
+          "nextID" : 3,
+          "units" : "mm",
+          "version" : 1
+        }
+        """
 }

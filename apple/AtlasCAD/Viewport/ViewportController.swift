@@ -35,7 +35,8 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
     }
 
     let view: MTKView
-    /// Axes, and the sketch while one is edited, drawn over the solid.
+    /// Axes, and the sketch while one is edited or else the unused sketches, drawn
+    /// over the solid.
     let overlay = SketchOverlay()
     private(set) var camera = OrbitCamera(radius: 40)
     private(set) var mesh: MeshSnapshot?
@@ -104,9 +105,10 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
         scene = prepared.scene
         self.mesh = mesh
         highlighted = 0
+        let fitted = self.fitted
         update { camera in
             guard let mesh else { return }
-            if first { camera.frame(center: mesh.center, radius: mesh.radius) }
+            if first { camera.frame(center: fitted.center, radius: fitted.radius) }
             camera.cover(center: mesh.center, radius: mesh.radius)
         }
     }
@@ -118,10 +120,20 @@ final class ViewportController: NSObject, MTKViewDelegate, UIGestureRecognizerDe
 
     /// Fits the part, or a default space, from the standard angle.
     func resetCamera() {
+        let fitted = self.fitted
         fly { camera in
             camera.reset()
-            camera.frame(center: self.mesh?.center ?? .zero, radius: self.mesh?.radius ?? 40)
+            camera.frame(center: fitted.center, radius: fitted.radius)
         }
+    }
+
+    /// A sphere around the solid and the unused sketches, or a default space.
+    private var fitted: (center: SIMD3<Double>, radius: Double) {
+        let points: [SIMD3<Double>] = (mesh.map { [$0.minimum, $0.maximum] } ?? [])
+            + overlay.finished.flatMap { $0.sketch.corners(on: $0.frame) }
+        guard let first = points.first else { return (.zero, 40) }
+        let low = points.reduce(first) { simd_min($0, $1) }, high = points.reduce(first) { simd_max($0, $1) }
+        return ((low + high) * 0.5, simd_length(high - low) * 0.5)
     }
 
     /// Sketch mode locks the angle and gives one finger to the sketch tools.

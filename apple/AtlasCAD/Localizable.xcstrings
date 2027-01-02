@@ -892,6 +892,17 @@
         }
       }
     },
+    "Select a plane, a flat face or a sketch": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir düzlem, düz bir yüzey veya bir çizim seç"
+          }
+        }
+      }
+    },
     "Set": {
       "extractionState": "manual",
       "localizations": {
@@ -1207,6 +1218,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geometri çekirdeği beklenmeyen bir hata bildirdi."
+          }
+        }
+      }
+    },
+    "The part has no solid yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parçada henüz katı yok."
           }
         }
       }

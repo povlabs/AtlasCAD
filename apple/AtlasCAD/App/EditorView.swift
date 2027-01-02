@@ -88,12 +88,15 @@ struct EditorView: View {
                 .disabled(!model.canRedo)
             Menu {
                 Button("Export STEP", systemImage: "square.and.arrow.up") { model.exportSTEP() }
+                    .disabled(model.exportObstacle != nil)
+                if let obstacle = model.exportObstacle { Text(verbatim: obstacle.text) }
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .disabled(!model.isIdle || model.document.features.isEmpty)
+            // Without a solid it opens too, because it says why nothing can be exported.
+            .disabled(!model.isIdle)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(CommandStyle())
@@ -164,7 +167,7 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            if model.isChoosingPlane { Text("Select a plane or a flat face") }
+            if let choice = model.choice { Text(verbatim: choice.prompt) }
             Spacer(minLength: 0)
             switch model.status {
             case .fully?:

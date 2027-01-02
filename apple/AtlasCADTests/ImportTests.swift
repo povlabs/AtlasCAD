@@ -69,6 +69,8 @@ final class ImportTests: XCTestCase {
         model.edit { try $0.end(center + SIMD2(2, 0), reach: 0.5, grid: 1) }
         model.edit { s in try s.accept(s.offers.map { (offer: $0, size: diameter) }) }
         model.finishSketch()
+        try await settle(model) { model.isIdle }
+        model.beginExtrude(.add)
         model.changeDraft { $0.plane = .face(face); settings(&$0) }
         try await settle(model) { model.draft?.isChecked == true }
         model.acceptDraft()
@@ -207,6 +209,34 @@ final class ImportTests: XCTestCase {
         model.undo()
         try await settle(model) { model.isIdle && model.document.features.isEmpty }
         XCTAssertTrue(model.canImport)
+
+        // A part with a sketch is not empty.
+        model.newSketch(on: .xy)
+        model.edit { $0.tool = .circle }
+        model.edit { $0.begin(.zero, reach: 0.5, grid: 1) }
+        model.edit { try $0.end(SIMD2(2, 0), reach: 0.5, grid: 1) }
+        model.finishSketch()
+        try await settle(model) { model.isIdle }
+        XCTAssertFalse(model.canImport)
+        model.importSTEP(from: try stepFile())
+        XCTAssertEqual(model.notice?.isError, true)
+        XCTAssertTrue(model.isIdle)
+    }
+
+    func testASketchOnAnImportedFaceCanStayUnused() async throws {
+        let (imported, _) = try await openImportedPart()
+        var document = imported.document
+        let sketch = try Demo.flange().features[1].sketch
+        document.put(PartSketch(id: document.makeID(), plane: .face(try topFace(imported)), sketch: sketch))
+        let url = library.folder.appendingPathComponent("With sketch.atlascad")
+        try library.save(document, to: url, replacing: nil)
+        let model = EditorModel(url: url, library: library, kernel: KernelService(stagingRoot: staging))
+        await model.open()
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(model.document, document)
+        let shown = try XCTUnwrap(model.viewport).overlay.finished
+        XCTAssertEqual(shown.count, 1)
+        XCTAssertEqual(try XCTUnwrap(shown.first).frame.origin.z, 20, accuracy: 1e-6)
     }
 
     func testAnImportHasNothingToEdit() async throws {
@@ -308,12 +338,14 @@ final class ImportTests: XCTestCase {
     func testFileVersions() async throws {
         let document = try Demo.flange()
         func file(_ version: Int, of document: PartDocument) throws -> Data {
-            let text = String(decoding: try document.encoded(), as: UTF8.self)
-            XCTAssertTrue(text.contains("\"version\" : 3"))
-            return Data(text.replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : \(version)").utf8)
+            var root = try XCTUnwrap(JSONSerialization.jsonObject(with: document.encoded()) as? [String: Any])
+            XCTAssertEqual(root["version"] as? Int, 4)
+            root["version"] = version
+            if version < 4 { root["sketches"] = nil }  // came with version 4
+            return try JSONSerialization.data(withJSONObject: root)
         }
         let url = library.folder.appendingPathComponent("Old.atlascad")
-        for (version, expected) in [(2, PartDocument.ReadError.unsupportedVersion), (4, .newerVersion), (0, .damaged)] {
+        for (version, expected) in [(2, PartDocument.ReadError.unsupportedVersion), (5, .newerVersion), (0, .damaged)] {
             let data = try file(version, of: document)
             try data.write(to: url)
             XCTAssertThrowsError(try library.load(url)) { XCTAssertEqual($0 as? PartDocument.ReadError, expected) }
@@ -322,16 +354,22 @@ final class ImportTests: XCTestCase {
         // Version 1 could not hold an import.
         XCTAssertThrowsError(try PartDocument(decoding: file(1, of: importedDocument())))
 
-        // Version 1 opens, and only a change rewrites it.
-        let old = try file(1, of: document)
-        try old.write(to: url)
-        let model = EditorModel(url: url, library: library)
-        await model.open()
-        XCTAssertEqual(model.document, document)
-        XCTAssertEqual(try Data(contentsOf: url), old)
-        model.deleteFeature(document.features[3].id)
-        try await settle(model) { model.isIdle && model.document.features.count == 3 }
-        XCTAssertTrue(String(decoding: try Data(contentsOf: url), as: UTF8.self).contains("\"version\" : 3"))
-        XCTAssertEqual(try library.load(url).document, model.document)
+        // Version 3 could.
+        let imported = try importedDocument()
+        XCTAssertEqual(try PartDocument(decoding: file(3, of: imported)), imported)
+
+        // Versions 1 and 3 open, and only a change rewrites them.
+        for version in [1, 3] {
+            let old = try file(version, of: document)
+            try old.write(to: url)
+            let model = EditorModel(url: url, library: library)
+            await model.open()
+            XCTAssertEqual(model.document, document)
+            XCTAssertEqual(try Data(contentsOf: url), old)
+            model.deleteFeature(document.features[3].id)
+            try await settle(model) { model.isIdle && model.document.features.count == 3 }
+            XCTAssertTrue(String(decoding: try Data(contentsOf: url), as: UTF8.self).contains("\"version\" : 4"))
+            XCTAssertEqual(try library.load(url).document, model.document)
+        }
     }
 }

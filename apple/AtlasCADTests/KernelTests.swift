@@ -140,6 +140,40 @@ final class KernelTests: XCTestCase {
         try assertStagingIsEmpty()
     }
 
+    func testExportWithoutASolidSaysSoAndKeepsThePreviousFile() async throws {
+        let service = makeService()
+        var document = PartDocument()
+        document.put(PartSketch(id: document.makeID(), plane: .xy, sketch: try Demo.flange().features[0].sketch))
+        let nothing = try await service.build(document)
+        XCTAssertNil(nothing)
+        let target = documents.appendingPathComponent("part.step")
+        await assertThrows(.noSolid) { try await service.exportSTEP(document, to: target) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        let before = Data("earlier export".utf8)
+        try before.write(to: target)
+        await assertThrows(.noSolid) { try await service.exportSTEP(document, to: target) }
+        XCTAssertEqual(try Data(contentsOf: target), before)
+        try assertStagingIsEmpty()
+    }
+
+    func testAnUnusedSketchLiesOnTheFinishedSolid() async throws {
+        let service = makeService()
+        var document = try Demo.flange()
+        let base = document.makeID(), face = document.makeID(), same = document.makeID()
+        let sketch = document.features[1].sketch
+        let top = SketchPlane.face(FaceName(feature: document.features[1].id, role: .end, entity: 0))
+        document.put(PartSketch(id: base, plane: .yz, sketch: sketch))
+        document.put(PartSketch(id: face, plane: top, sketch: sketch))
+        document.put(PartSketch(id: same, plane: top, sketch: sketch))
+        let frames = try await service.unusedSketchFrames(in: document)
+        XCTAssertEqual(frames.count, 3)
+        XCTAssertEqual(frames[base], KernelModel.basePlane(.yz))
+        XCTAssertEqual(try XCTUnwrap(frames[face]).origin.z, 30, accuracy: 1e-9)
+        XCTAssertEqual(frames[same], frames[face])
+        let single = try await service.sketchFrame(of: face, in: document)
+        XCTAssertEqual(single, frames[face])
+    }
+
     func testBlockedExportKeepsThePreviousFile() async throws {
         let service = makeService()
         let document = try Demo.flange()
