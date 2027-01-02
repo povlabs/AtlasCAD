@@ -134,20 +134,25 @@ jobs:
           echo "udid=$udid" >>"$GITHUB_OUTPUT"
           bash tools/apple/test-app.sh simulator "$udid"
 
+      # A slow hosted Mac has needed more than 5 minutes to install and first open
+      # the app. The times in the log show whether the app itself became slower.
       - name: Screenshots of the running app
         if: ${{ !cancelled() && steps.tests.outputs.udid != '' }}
-        timeout-minutes: 5
+        timeout-minutes: 15
         env:
           UDID: ${{ steps.tests.outputs.udid }}
         run: |
           xcrun simctl bootstatus "$UDID" -b
+          SECONDS=0
           xcrun simctl install "$UDID" build/apple/DerivedData-simulator/Build/Products/Debug-iphonesimulator/AtlasCAD.app
+          echo "Installed after ${SECONDS} s"
           mkdir -p build/apple/results
           shoot() {  # file name, launch arguments
             local name="$1" pid
             shift
             pid="$(xcrun simctl launch --terminate-running-process "$UDID" org.atlascad.proof \
               -AppleLanguages '(tr)' -AppleLocale tr_TR "$@" | awk '{ print $NF }')"
+            echo "Opened for $name after ${SECONDS} s"
             sleep 8
             # Simulator apps are host processes, so a crash is visible here.
             kill -0 "$pid" || { echo 'error: the app is no longer running' >&2; exit 1; }
