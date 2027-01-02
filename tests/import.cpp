@@ -237,15 +237,24 @@ void testDamaged(const std::string& good) {
 void testOtherContents(const std::string& good) {
     const TopoDS_Shape part = makeFixture();
     const TopoDS_Shape other = BRepPrimAPI_MakeBox(gp_Pnt(100.0, 0.0, 0.0), 1.0, 2.0, 3.0).Shape();
-    const TopoDS_Shape face = TopExp_Explorer(part, TopAbs_FACE).Current();
+    // Not one of part's own faces: OCCT would see that it is written already and
+    // leave it out, so the file would hold no loose geometry.
+    const TopoDS_Shape face = TopExp_Explorer(other, TopAbs_FACE).Current();
     refuses("two solids", rawText({part, other}), kSeveral);
     refuses("only a face", rawText({face}), kNoSolid);
-    refuses("solid and a face", rawText({part, face}), kLoose);
+    BRep_Builder builder;
+    TopoDS_Compound mixed;
+    builder.MakeCompound(mixed);
+    builder.Add(mixed, part);
+    builder.Add(mixed, face);
+    for (const std::string& text : {rawText({part, face}), rawText({mixed})}) {
+        CHECK(text.find("SHELL_BASED_SURFACE_MODEL") != std::string::npos);
+        refuses("solid and a face", text, kLoose);
+    }
 
     // One product, placed twice.
     gp_Trsf shift;
     shift.SetTranslation(gp_Vec(100.0, 0.0, 0.0));
-    BRep_Builder builder;
     TopoDS_Compound twice;
     builder.MakeCompound(twice);
     builder.Add(twice, part);
