@@ -1,5 +1,42 @@
 # Progress
 
+## 2027-01-02 · What the shell, sweep and loft checks cost
+
+The core can now make a shell, a sweep and a loft, and refuses a wrong result with a plain reason ([#34](https://github.com/povlabs/AtlasCAD/issues/34)). The app has no command for them yet.
+
+**Extra time per rebuild today: none, by design.** Extrude, cut and the other steps of a part do not call the new checks, so neither does a rebuild of the bearing flange. The table shows what one step of each kind would add once the app has it.
+
+| Part | OCCT | Checks |
+| --- | --- | --- |
+| Shell, box 40 x 30 x 20 mm with 2 mm walls | 4.579 ms | 6.246 ms |
+| Sweep, round profile of radius 5 mm around a 15 mm bend | 0.658 ms | 2.642 ms |
+| Sweep, spring of 10 turns | 41.505 ms | 47.316 ms |
+| Loft, 20 mm square to 10 mm square | 2.055 ms | 60.263 ms |
+| Whole flange rebuild, for scale | 29.364 ms | Not called |
+
+The loft checks take longest compared with OCCT's own work. They always include OCCT's self-intersection test.
+
+Measured with `atlas_check_benchmark`, which prints the median of nine runs: Release, MSVC 19.44.35230, OCCT 8.0.2, on a shared GitHub-hosted Windows machine. The program ran once, in run [53254986532](https://github.com/povlabs/AtlasCAD/actions/runs/53254986532) at commit `be6c962`. All 12 CTest suites passed in the same run. The coordinating thread read the values from GitHub.
+
+**iPad device build size.** These are two different things. The app calls none of the new tools, so its own size does not show what they will cost. The estimate compares two stripped test libraries for the device, one with today's functions and one that also holds the three tools. It is not the size of an app.
+
+| App executable | Size | Run and commit |
+| --- | --- | --- |
+| Before the new libraries | 24,973,872 bytes | [53257273186](https://github.com/povlabs/AtlasCAD/actions/runs/53257273186), `032cb02`: `master` at `42af8e3` plus one line that prints the size |
+| After | 24,973,872 bytes | [53280743373](https://github.com/povlabs/AtlasCAD/actions/runs/53280743373), `6cdc2ec`: `42af8e3` plus this work |
+
+The app did not grow, because the linker leaves the unused tools out.
+
+| Linked test library, an estimate of the later cost | Size | Run and commit |
+| --- | --- | --- |
+| With today's functions | 16,872,664 bytes | [53254989358](https://github.com/povlabs/AtlasCAD/actions/runs/53254989358), `be6c962` |
+| With shell, sweep and loft too | 21,813,416 bytes | The same run |
+| Difference | 4,940,752 bytes, about 4.9 MB | |
+
+All four are unsigned arm64 device builds in Release with OCCT 8.0.2, made with Xcode 26.6 (17F113) on GitHub-hosted `macos-26` Macs. The coordinating thread read the values from GitHub. [package-ipa.sh](../tools/apple/package-ipa.sh) prints the app size and both library sizes. Older entries give the size of the zipped app, which is a different number.
+
+Not measured: any of these times on a real iPad.
+
 ## 2027-01-02 · STEP import
 
 An empty part can take the exact solid of a STEP file as its first step ([#23](https://github.com/povlabs/AtlasCAD/issues/23), [D15](DECISIONS.md)). The coordinating thread reported these runs on the issue for the core part, at commit `2082c55`:

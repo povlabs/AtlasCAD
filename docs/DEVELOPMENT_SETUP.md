@@ -53,7 +53,7 @@ Keep the same absolute path on later builds. Generated OCCT headers reference th
 .\tools\test-proof.ps1 -Configuration Debug
 ```
 
-The dependency build uses up to seven concurrent jobs. Lower `-Jobs` on memory-constrained hosts. The proof script configures Ninja, builds, runs CTest, then writes a verified `fixture.step` to `build/atlas-Release` or `build/atlas-Debug`. That name is reserved for generated output and may be replaced. To repeat from a clean application build, supply a new directory, for example `-BuildDir build/review-Release`. The OCCT binaries stay cached. Use `ctest --test-dir build/atlas-Release -V` for detailed test output, including any skipped checks.
+The dependency build uses up to seven concurrent jobs. Lower `-Jobs` on memory-constrained hosts. The proof script configures Ninja, builds, runs CTest, in Release also prints the times of the shell, sweep and loft checks, then writes a verified `fixture.step` to `build/atlas-Release` or `build/atlas-Debug`. That name is reserved for generated output and may be replaced. To repeat from a clean application build, supply a new directory, for example `-BuildDir build/review-Release`. The OCCT binaries stay cached. Use `ctest --test-dir build/atlas-Release -V` for detailed test output, including any skipped checks.
 
 The export wrapper runs the proof twice, first to stage the exact B-Rep and then to re-read it in a fresh process. Only successful validation permits renaming the sibling file over the destination. The adapter limits inputs to 8 MiB, one solid and millimetre units. This fixture verifier is for trusted test data. It is not a general file importer.
 

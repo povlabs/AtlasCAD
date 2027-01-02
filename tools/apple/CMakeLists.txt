@@ -21,6 +21,7 @@ endif()
 
 include("${atlas_root}/cmake/solver.cmake")
 add_library(atlas_bridge STATIC
+  "${atlas_root}/src/checked.cpp"
   "${atlas_root}/src/fixture.cpp"
   "${atlas_root}/src/import.cpp"
   "${atlas_root}/src/mesh.cpp"

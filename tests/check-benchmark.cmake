@@ -1,0 +1,15 @@
+# Runs the check benchmark once: it must succeed and report every line.
+execute_process(COMMAND "${PROGRAM}" --runs 1
+  RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+message(STATUS "${output}${errors}")
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "the benchmark failed: ${result}")
+endif()
+foreach(name IN ITEMS "shell" "bent sweep" "spring" "loft")
+  if(NOT output MATCHES "(^|\n)${name}: occt [0-9.]+ ms, checks [0-9.]+ ms")
+    message(FATAL_ERROR "no times for ${name}")
+  endif()
+endforeach()
+if(NOT output MATCHES "(^|\n)flange: rebuild [0-9.]+ ms")
+  message(FATAL_ERROR "no rebuild time for the flange")
+endif()
