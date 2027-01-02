@@ -31,7 +31,7 @@ struct SketchSession {
 
     private enum Touch {
         case drawing(from: Snap)
-        case moving(PointRef, before: Sketch)
+        case moving(PointRef, before: Sketch, drag: SketchDrag?)
     }
     private var touch: Touch?
 
@@ -175,7 +175,7 @@ struct SketchSession {
             guard let hit = hit(p, reach: reach), hit != .origin else { return }
             let point = hit.isPoint ? hit : sketch.points.filter { $0.ref.entity == hit.entity }
                 .min { simd_distance($0.position, p) < simd_distance($1.position, p) }?.ref
-            if let point { touch = .moving(point, before: sketch) }
+            if let point { touch = .moving(point, before: sketch, drag: nil) }
         } else {
             let start = sketch.snap(p, reach: reach, grid: grid)
             touch = .drawing(from: start)
@@ -185,10 +185,16 @@ struct SketchSession {
 
     mutating func move(_ p: SIMD2<Double>, reach: Double, grid: Double) {
         switch touch {
-        case .moving(let point, _):
+        case .moving(let point, let before, var drag):
+            // Made on the first move, so a tap does not pay for it, and again if
+            // something else, such as undo, changed the sketch in between.
+            if drag?.sketch != sketch {
+                drag = try? SketchDrag(sketch, point: point)
+                touch = .moving(point, before: before, drag: drag)
+            }
             // A position the constraints refuse simply does not follow the finger.
-            // Freedom cannot change while only positions do.
-            if let result = try? SketchSolver.solve(sketch, drag: (point, p)) { solved.sketch = result.sketch }
+            // Freedom and free parts cannot change while only positions do.
+            if let next = try? drag?.move(to: p) { solved.sketch = next }
         case .drawing(let start):
             let end = sketch.snap(p, reach: reach, grid: grid)
             snap = end.point == nil ? nil : end.position
@@ -204,7 +210,7 @@ struct SketchSession {
         preview = []
         snap = nil
         switch ended {
-        case .moving(_, let before):
+        case .moving(_, let before, _):
             if sketch != before {
                 undoStack.append(before)
                 redoStack = []
@@ -235,7 +241,7 @@ struct SketchSession {
     }
 
     mutating func cancelTouch() {
-        if case .moving(_, let before) = touch { solved.sketch = before }
+        if case .moving(_, let before, _) = touch { solved.sketch = before }
         touch = nil
         preview = []
         snap = nil
