@@ -57,7 +57,7 @@ AtlasCAD builds only part of OCCT. The [iPad script](../../tools/apple/build-cor
 
 **Other candidates.** None was searched for here, because #4 already settled the kernel.
 
-**Check before the app uses these libraries:** app size, build time and speed on the iPad. All three are *(not checked)*.
+**Check before the app uses these libraries:** build time and speed on the iPad. Both are *(not checked)*. Shell, sweep and loft should add [about 4.9 MB](../PROGRESS.md) to the app, estimated from test libraries.
 
 ### Sketch solver
 
@@ -110,7 +110,7 @@ AtlasCAD builds only part of OCCT. The [iPad script](../../tools/apple/build-cor
 
 This is two jobs: the offset shape, and a link that keeps it following its source.
 
-**Shape: use OCCT.** [`BRepOffsetAPI_MakeOffset`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKOffset/BRepOffsetAPI/BRepOffsetAPI_MakeOffset.hxx) offsets wires in a plane. It offers rounded or sharp corners and an open result, and it reports which new shapes came from which source shape. FreeCAD's [sketch offset](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/Gui/DrawSketchHandlerOffset.h) uses this class and turns the result back into lines, arcs, circles and ellipses. It is in `TKOffset`, which the build scripts **do not build yet**. Shell needs the same library in 0.3.
+**Shape: use OCCT.** [`BRepOffsetAPI_MakeOffset`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKOffset/BRepOffsetAPI/BRepOffsetAPI_MakeOffset.hxx) offsets wires in a plane. It offers rounded or sharp corners and an open result, and it reports which new shapes came from which source shape. FreeCAD's [sketch offset](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/Gui/DrawSketchHandlerOffset.h) uses this class and turns the result back into lines, arcs, circles and ellipses. It is in `TKOffset`, which both build scripts build. Shell needs the same library in 0.3.
 
 **Link: our part, on top of PlaneGCS.** FreeCAD's tool shows a method: after the offset it can add parallel, shared-centre and distance constraints between source and copy. That code is tied to FreeCAD's interface, so take the idea and not the code. PlaneGCS already has the [parallel, point-to-line, circle-to-circle and circle-to-line distance constraints](https://github.com/FreeCAD/FreeCAD/blob/26.3/src/Mod/Sketcher/App/planegcs/GCS.h). Whether one shared distance value can drive a whole offset chain is *(not checked)*. FreeCAD's tool has no B-spline support.
 
@@ -260,7 +260,7 @@ The app targets iPadOS 17.0, so all of these are available except Pencil squeeze
 
 ## Not checked
 
-- **iPad.** No new component was built for iOS or run on an iPad. This covers muParser, lib3mf, OndselSolver and every Swift package. The OCCT libraries for fillet, shell, sweep and loft are in the iPad build, but have not run on an iPad. Added app size is also unknown.
+- **iPad.** No new component was built for iOS or run on an iPad. This covers muParser, lib3mf, OndselSolver and every Swift package. The OCCT libraries for fillet, shell, sweep and loft are in the iPad build, but have not run on an iPad. Added app size is unknown for the new components, and [only estimated](../PROGRESS.md) for shell, sweep and loft.
 - **OCCT calls.** Offset, 2D intersection and hidden lines were read in the headers only.
 - **One offset value for a whole chain** in PlaneGCS.
 - **Sizes.** No hole, thread, screw, nut, washer or bearing value was compared with a standard.

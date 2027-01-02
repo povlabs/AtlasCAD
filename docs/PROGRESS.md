@@ -20,14 +20,22 @@ Measured with `atlas_check_benchmark`, which prints the median of nine runs: Rel
 
 **iPad device build size.** These are two different things. The app calls none of the new tools, so its own size does not show what they will cost. The estimate compares two stripped test libraries for the device, one with today's functions and one that also holds the three tools. It is not the size of an app.
 
-| Size, arm64 device build, Release | Before the new libraries | After |
+| App executable | Size | Run and commit |
 | --- | --- | --- |
-| App executable | Not measured | Not measured |
-| Linked test library, an estimate of the later cost | Not measured | Not measured |
+| Before the new libraries | 24,973,872 bytes | [53257273186](https://github.com/povlabs/AtlasCAD/actions/runs/53257273186), `032cb02`: `master` at `42af8e3` plus one line that prints the size |
+| After | 24,973,872 bytes | [53280743373](https://github.com/povlabs/AtlasCAD/actions/runs/53280743373), `6cdc2ec`: `42af8e3` plus this work |
 
-[package-ipa.sh](../tools/apple/package-ipa.sh) prints the "after" app size and both test library sizes. The Mac run at the same commit, [53254989358](https://github.com/povlabs/AtlasCAD/actions/runs/53254989358), was still going at the last report on the issue, so its sizes are missing here. The "before" app size must come from a `master` build with the same Xcode version. Older entries give the size of the zipped app, which is a different number.
+The app did not grow, because the linker leaves the unused tools out.
 
-Also not measured: any of these times on an iPad.
+| Linked test library, an estimate of the later cost | Size | Run and commit |
+| --- | --- | --- |
+| With today's functions | 16,872,664 bytes | [53254989358](https://github.com/povlabs/AtlasCAD/actions/runs/53254989358), `be6c962` |
+| With shell, sweep and loft too | 21,813,416 bytes | The same run |
+| Difference | 4,940,752 bytes, about 4.9 MB | |
+
+All four are unsigned arm64 device builds in Release with OCCT 8.0.2, made with Xcode 26.6 (17F113) on GitHub-hosted `macos-26` Macs. The coordinating thread read the values from GitHub. [package-ipa.sh](../tools/apple/package-ipa.sh) prints the app size and both library sizes. Older entries give the size of the zipped app, which is a different number.
+
+Not measured: any of these times on a real iPad.
 
 ## 2027-01-02 · STEP import
 
