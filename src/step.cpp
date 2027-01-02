@@ -1,6 +1,13 @@
 #include "step.hpp"
 
+#include <Adaptor3d_CurveOnSurface.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepLib_ValidateEdge.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
 #include <Interface_Check.hxx>
 #include <Interface_CheckIterator.hxx>
 #include <NCollection_Sequence.hxx>
@@ -9,7 +16,9 @@
 #include <StepData_StepModel.hxx>
 #include <TCollection_AsciiString.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
 
@@ -38,6 +47,43 @@ bool isSingleSolid(const TopoDS_Shape& shape) {
         && !TopExp_Explorer(shape, TopAbs_WIRE, TopAbs_SOLID).More()
         && !TopExp_Explorer(shape, TopAbs_EDGE, TopAbs_SOLID).More()
         && !TopExp_Explorer(shape, TopAbs_VERTEX, TopAbs_SOLID).More();
+}
+
+// OCCT's reader estimates the tolerance of an edge from sampled points, which can
+// miss the largest distance between the edge and its faces. The exact check of a
+// solid then refuses a correct file, as with two crossing round holes. So measure
+// that distance as the check does. Only tolerances change, never the geometry, and
+// an edge that is further off than the limit stays for the check to refuse.
+void measureEdgeTolerances(const TopoDS_Shape& shape) {
+    constexpr double mostMissed = 1e-3;  // millimetres; see docs/KNOWN_ISSUES.md
+    BRep_Builder builder;
+    for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+        const TopoDS_Face& face = TopoDS::Face(faces.Current());
+        for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+            const TopoDS_Edge& edge = TopoDS::Edge(edges.Current());
+            if (BRep_Tool::Degenerated(edge) || !BRep_Tool::SameParameter(edge)) continue;
+            double first = 0.0, last = 0.0;
+            const auto onFace = BRep_Tool::CurveOnSurface(edge, face, first, last);
+            if (onFace.IsNull()) continue;
+            BRepLib_ValidateEdge distance(
+                new BRepAdaptor_Curve(edge),
+                new Adaptor3d_CurveOnSurface(new Geom2dAdaptor_Curve(onFace, first, last),
+                                             new BRepAdaptor_Surface(face, false)),
+                true);
+            distance.SetExactMethod(true);
+            distance.Process();
+            if (!distance.IsDone() || distance.CheckTolerance(BRep_Tool::Tolerance(edge))) continue;
+            const double measured = distance.GetMaxDistance();
+            if (measured > mostMissed) continue;
+            builder.UpdateEdge(edge, measured);
+            // A vertex is never more precise than its edges.
+            TopoDS_Vertex ends[2];
+            TopExp::Vertices(edge, ends[0], ends[1]);
+            for (const TopoDS_Vertex& end : ends) {
+                if (!end.IsNull()) builder.UpdateVertex(end, measured);
+            }
+        }
+    }
 }
 
 }  // namespace
@@ -167,6 +213,7 @@ TopoDS_Shape readStep(const std::filesystem::path& path, std::size_t maxBytes) {
     if (!isSingleSolid(shape)) {
         throw std::runtime_error("STEP root did not yield exactly one solid");
     }
+    measureEdgeTolerances(shape);
     return shape;
 }
 

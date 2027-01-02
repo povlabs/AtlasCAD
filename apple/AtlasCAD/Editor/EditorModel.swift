@@ -57,6 +57,29 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Why the part cannot be exported right now. When several apply, the first
+    /// in this order is given.
+    enum ExportObstacle: CaseIterable, Equatable {
+        /// The part file could not be read.
+        case unreadable
+        case sketchOpen, extrudeOpen
+        /// Rebuilding, saving, importing, exporting or measuring.
+        case busy
+        /// The part has no features.
+        case empty
+
+        /// Plain words for the menu, in the person's language.
+        var text: String {
+            switch self {
+            case .unreadable: return String(localized: "The part file could not be read, so there is nothing to export.")
+            case .sketchOpen: return String(localized: "Finish or cancel the open sketch first.")
+            case .extrudeOpen: return String(localized: "Choose OK or Cancel in the extrude settings first.")
+            case .busy: return String(localized: "Wait until the current work is finished.")
+            case .empty: return String(localized: "The part is still empty.")
+            }
+        }
+    }
+
     @Published private(set) var url: URL
     @Published private(set) var document = PartDocument()
     /// False while the file could not be read. Nothing may be edited then, because
@@ -74,6 +97,9 @@ final class EditorModel: ObservableObject {
     @Published private(set) var isCommitting = false
     @Published private(set) var isMeasuring = false
     @Published var notice: Notice?
+    /// The verified file shown in the share sheet. Set by a successful export, nil
+    /// before it, after a failure and once the sheet is closed.
+    @Published var sharedFile: URL?
     @Published var request: NumberRequest?
     @Published private(set) var report: FrameReport?
     @Published private(set) var reportFile: URL?
@@ -114,7 +140,17 @@ final class EditorModel: ObservableObject {
     var mesh: MeshSnapshot? { viewport?.mesh }
     var canUndo: Bool { session.map { !$0.undoStack.isEmpty } ?? (!undoStack.isEmpty && draft == nil && !isBusy) }
     var canRedo: Bool { session.map { !$0.redoStack.isEmpty } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
-    var isIdle: Bool { isLoaded && session == nil && draft == nil && !isBusy && !isCommitting && !isMeasuring }
+    /// Nothing is open or running. An empty part is idle, but has nothing to export.
+    var isIdle: Bool { exportObstacle == nil || exportObstacle == .empty }
+
+    /// Nil when Export STEP is possible.
+    var exportObstacle: ExportObstacle? {
+        if !isLoaded { return .unreadable }
+        if session != nil { return .sketchOpen }
+        if draft != nil { return .extrudeOpen }
+        if isBusy || isCommitting || isMeasuring { return .busy }
+        return document.features.isEmpty ? .empty : nil
+    }
 
     /// A command waits for a plane or face.
     var isChoosingPlane: Bool { choice != nil }
@@ -636,16 +672,21 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Writes the STEP file next to the part and hands it to the share sheet.
     func exportSTEP() {
-        guard isIdle, !document.features.isEmpty else { return }
+        guard exportObstacle == nil else { return }
+        notice = nil
         choice = nil
+        sharedFile = nil
+        // At once, so that a second quick tap cannot start a second export.
+        isBusy = true
         let target = url.deletingPathExtension().appendingPathExtension("step")
         Task {
-            isBusy = true
             defer { isBusy = false }
             await attempt {
                 try await self.kernel.exportSTEP(self.document, to: target)
                 self.notice = Notice(text: String(localized: "STEP file saved and verified."), file: target)
+                self.sharedFile = target
             }
         }
     }
