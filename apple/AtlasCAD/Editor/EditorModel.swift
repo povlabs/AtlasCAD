@@ -60,19 +60,6 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    /// Why an idle part cannot be exported.
-    enum ExportObstacle: Equatable {
-        /// The part has no features.
-        case noSolid
-
-        /// Plain words, in the person's language.
-        var text: String {
-            switch self {
-            case .noSolid: return String(localized: "The part has no solid yet.")
-            }
-        }
-    }
-
     /// What one version of the part looks like.
     private struct Look {
         var solid = ViewportController.Prepared.empty
@@ -86,6 +73,36 @@ final class EditorModel: ObservableObject {
             switch self {
             case .action(let action): return "a\(action.hashValue)"
             case .constraint(let id): return "c\(id)"
+            }
+        }
+    }
+
+    /// Why the part cannot be exported right now. When several apply, the first
+    /// in this order is given.
+    enum ExportObstacle: CaseIterable, Equatable {
+        /// The part file could not be read.
+        case unreadable
+        /// The sketch waits to be finished or cancelled. While it is being saved
+        /// neither works, which counts as busy.
+        case sketchOpen
+        /// The extrude settings wait for OK or Cancel. Saving them counts as busy too.
+        case extrudeOpen
+        /// Rebuilding, saving, importing, exporting or measuring.
+        case busy
+        /// The part has neither features nor sketches.
+        case empty
+        /// The part has only sketches.
+        case noSolid
+
+        /// Plain words for the menu, in the person's language.
+        var text: String {
+            switch self {
+            case .unreadable: return String(localized: "The part file could not be read, so there is nothing to export.")
+            case .sketchOpen: return String(localized: "Finish or cancel the open sketch first.")
+            case .extrudeOpen: return String(localized: "Choose OK or Cancel in the extrude settings first.")
+            case .busy: return String(localized: "Wait until the current work is finished.")
+            case .empty: return String(localized: "The part is still empty.")
+            case .noSolid: return String(localized: "The part has no solid yet.")
             }
         }
     }
@@ -107,6 +124,9 @@ final class EditorModel: ObservableObject {
     @Published private(set) var isCommitting = false
     @Published private(set) var isMeasuring = false
     @Published var notice: Notice?
+    /// The verified file shown in the share sheet. Set by a successful export, nil
+    /// before it, after a failure and once the sheet is closed.
+    @Published var sharedFile: URL?
     @Published var request: NumberRequest?
     @Published private(set) var report: FrameReport?
     @Published private(set) var reportFile: URL?
@@ -149,7 +169,28 @@ final class EditorModel: ObservableObject {
     var mesh: MeshSnapshot? { viewport?.mesh }
     var canUndo: Bool { session.map { !$0.undoStack.isEmpty && !isCommitting } ?? (!undoStack.isEmpty && draft == nil && !isBusy) }
     var canRedo: Bool { session.map { !$0.redoStack.isEmpty && !isCommitting } ?? (!redoStack.isEmpty && draft == nil && !isBusy) }
-    var isIdle: Bool { isLoaded && session == nil && draft == nil && !isBusy && !isCommitting && !isMeasuring }
+    /// Nothing is open or running. A part without a solid is idle, but has nothing to export.
+    var isIdle: Bool {
+        switch exportObstacle {
+        case nil, .empty, .noSolid: return true
+        case .unreadable, .sketchOpen, .extrudeOpen, .busy: return false
+        }
+    }
+
+    /// Nil when Export STEP is possible.
+    var exportObstacle: ExportObstacle? {
+        if !isLoaded { return .unreadable }
+        if session != nil, !isCommitting { return .sketchOpen }
+        if draft != nil, !isCommitting { return .extrudeOpen }
+        if isBusy || isCommitting || isMeasuring { return .busy }
+        return missingSolid
+    }
+
+    /// Why the saved part has no solid. Nil when it has one.
+    private var missingSolid: ExportObstacle? {
+        if isEmpty { return .empty }
+        return document.features.isEmpty ? .noSolid : nil
+    }
 
     /// A command waits for a plane or face.
     var isChoosingPlane: Bool { choice != nil }
@@ -172,12 +213,9 @@ final class EditorModel: ObservableObject {
 
     private var isEmpty: Bool { document.features.isEmpty && document.sketches.isEmpty }
 
-    /// Nil when an idle part can be exported.
-    var exportObstacle: ExportObstacle? { document.features.isEmpty ? .noSolid : nil }
-
     /// Why there is nothing to evaluate. Nil when there is a solid, also in a
     /// preview, and while no part is loaded.
-    var noSolidMessage: String? { isLoaded && mesh == nil ? exportObstacle?.text : nil }
+    var noSolidMessage: String? { isLoaded && mesh == nil ? missingSolid?.text : nil }
 
     // MARK: Document
 
@@ -781,16 +819,21 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Writes the STEP file next to the part and hands it to the share sheet.
     func exportSTEP() {
-        guard isIdle, exportObstacle == nil else { return }
+        guard exportObstacle == nil else { return }
+        notice = nil
         choice = nil
+        sharedFile = nil
+        // At once, so that a second quick tap cannot start a second export.
+        isBusy = true
         let target = url.deletingPathExtension().appendingPathExtension("step")
         Task {
-            isBusy = true
             defer { isBusy = false }
             await attempt {
                 try await self.kernel.exportSTEP(self.document, to: target)
                 self.notice = Notice(text: String(localized: "STEP file saved and verified."), file: target)
+                self.sharedFile = target
             }
         }
     }

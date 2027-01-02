@@ -67,6 +67,17 @@
         }
       }
     },
+    "Choose OK or Cancel in the extrude settings first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce ekstrüzyon ayarlarında Tamam veya Vazgeç’i seçin."
+          }
+        }
+      }
+    },
     "Circle": {
       "extractionState": "manual",
       "localizations": {
@@ -426,6 +437,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unsurlar"
+          }
+        }
+      }
+    },
+    "Finish or cancel the open sketch first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce açık çizimi bitirin veya çizimden vazgeçin."
           }
         }
       }
@@ -1057,17 +1079,6 @@
         }
       }
     },
-    "The STEP file could not be written and verified.": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "STEP dosyası yazılıp doğrulanamadı."
-          }
-        }
-      }
-    },
     "The STEP file does not state its length unit.": {
       "extractionState": "manual",
       "localizations": {
@@ -1156,6 +1167,28 @@
         }
       }
     },
+    "The STEP file was checked but could not be saved next to the part. An earlier STEP file was left as it was.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası denetlendi, ancak parçanın yanına kaydedilemedi. Önceki STEP dosyası varsa olduğu gibi kaldı."
+          }
+        }
+      }
+    },
+    "The STEP file was not saved, because it could not be written or did not match the part when checked. An earlier STEP file was left as it was.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STEP dosyası kaydedilmedi, çünkü yazılamadı veya denetimde parçayla eşleşmedi. Önceki STEP dosyası varsa olduğu gibi kaldı."
+          }
+        }
+      }
+    },
     "The display mesh is not usable.": {
       "extractionState": "manual",
       "localizations": {
@@ -1222,6 +1255,17 @@
         }
       }
     },
+    "The part file could not be read, so there is nothing to export.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parça dosyası okunamadı, bu yüzden dışa aktarılacak bir şey yok."
+          }
+        }
+      }
+    },
     "The part has no solid yet.": {
       "extractionState": "manual",
       "localizations": {
@@ -1229,6 +1273,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parçada henüz katı yok."
+          }
+        }
+      }
+    },
+    "The part is still empty.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parça henüz boş."
           }
         }
       }
@@ -1262,17 +1317,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "STEP dosyasındaki katı, kesin geometri denetimlerinden geçemedi."
-          }
-        }
-      }
-    },
-    "The verified STEP file could not be moved into place.": {
-      "extractionState": "manual",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Doğrulanan STEP dosyası yerine taşınamadı."
           }
         }
       }
@@ -1416,6 +1460,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hacim"
+          }
+        }
+      }
+    },
+    "Wait until the current work is finished.": {
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Süren işlemin bitmesini bekleyin."
           }
         }
       }

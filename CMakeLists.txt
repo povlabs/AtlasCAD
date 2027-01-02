@@ -29,7 +29,7 @@ endif()
 
 # Direct link dependencies only; transitive toolkits are resolved by OCCT's DLLs.
 set(atlas_occt_toolkits
-  TKDESTEP TKXSBase TKMesh TKShHealing TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKMath TKernel)
+  TKDESTEP TKXSBase TKMesh TKShHealing TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKG2d TKMath TKernel)
 
 set(atlas_occt_libraries "")
 foreach(toolkit IN LISTS atlas_occt_toolkits)

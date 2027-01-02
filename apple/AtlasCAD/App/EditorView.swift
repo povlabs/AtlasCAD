@@ -52,6 +52,10 @@ struct EditorView: View {
             // A paused run is no baseline, and Metal must not draw in the background.
             if phase != .active { model.cancelMeasurement() }
         }
+        .sheet(item: Binding(get: { model.sharedFile.map(SharedFile.init) },
+                             set: { if $0 == nil { model.sharedFile = nil } })) { file in
+            ShareSheet(file: file.url) { model.sharedFile = nil }.ignoresSafeArea()
+        }
         .alert("Rename part", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
             Button("Rename") { model.rename(to: newName) }
@@ -86,17 +90,14 @@ struct EditorView: View {
                 .disabled(!model.canUndo)
             Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(!model.canRedo)
+            // Always opens, because it also says why nothing can be exported.
             Menu {
-                Button("Export STEP", systemImage: "square.and.arrow.up") { model.exportSTEP() }
-                    .disabled(model.exportObstacle != nil)
-                if let obstacle = model.exportObstacle { Text(verbatim: obstacle.text) }
+                exportMenu
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            // Without a solid it opens too, because it says why nothing can be exported.
-            .disabled(!model.isIdle)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(CommandStyle())
@@ -104,6 +105,18 @@ struct EditorView: View {
         .padding(.horizontal, 6)
         .frame(height: 48)
         .background(Color.chrome)
+    }
+
+    /// With its own styles, or it would inherit the icons without text and the
+    /// button look of the top bar.
+    private var exportMenu: some View {
+        Group {
+            Button("Export STEP", systemImage: "square.and.arrow.up") { model.exportSTEP() }
+                .disabled(model.exportObstacle != nil)
+            if let obstacle = model.exportObstacle { Text(verbatim: obstacle.text) }
+        }
+        .labelStyle(.titleAndIcon)
+        .buttonStyle(.automatic)
     }
 
     @ViewBuilder private var leftPanel: some View {
@@ -160,6 +173,29 @@ private struct ViewportView: UIViewRepresentable {
     let controller: ViewportController
     func makeUIView(context: Context) -> MTKView { controller.view }
     func updateUIView(_ view: MTKView, context: Context) {}
+}
+
+private struct SharedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system share sheet. ShareLink cannot open it without a tap. On the iPad it
+/// must be shown inside a sheet, because on its own it needs an anchor.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    let close: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        controller.completionWithItemsHandler = { activity, completed, _, _ in
+            // Cancelling inside one activity leads back to the share sheet.
+            if completed || activity == nil { close() }
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct StatusBar: View {

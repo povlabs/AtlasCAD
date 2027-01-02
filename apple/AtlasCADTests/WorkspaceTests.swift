@@ -322,6 +322,7 @@ final class WorkspaceTests: XCTestCase {
         draw(model, .rectangle, .zero, SIMD2(30, 20))
         let drawn = try XCTUnwrap(model.session?.sketch)
         model.finishSketch()
+        XCTAssertEqual(model.exportObstacle, .busy)
         XCTAssertFalse(model.canFinishSketch)
         XCTAssertFalse(model.canUndo)
         model.undo()
@@ -509,6 +510,12 @@ final class WorkspaceTests: XCTestCase {
         model.exportSTEP()
         XCTAssertTrue(model.isIdle)
         XCTAssertEqual(try Data(contentsOf: target), earlier)
+
+        // An open sketch blocks the export, but is no reason to have nothing to evaluate.
+        model.newSketch(on: .xy)
+        XCTAssertEqual(model.exportObstacle, .sketchOpen)
+        XCTAssertEqual(model.noSolidMessage, EditorModel.ExportObstacle.noSolid.text)
+        model.cancelSketch()
 
         model.selectSketch(model.document.sketches[0].id)
         model.beginExtrude(.add)
