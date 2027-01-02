@@ -1,5 +1,34 @@
 # Progress
 
+## 2027-01-02 · What the shell, sweep and loft checks cost
+
+The core can now make a shell, a sweep and a loft, and refuses a wrong result with a plain reason ([#34](https://github.com/povlabs/AtlasCAD/issues/34)). The app has no command for them yet.
+
+**Extra time per rebuild today: none, by design.** Extrude, cut and the other steps of a part do not call the new checks, so neither does a rebuild of the bearing flange. The table shows what one step of each kind would add once the app has it.
+
+| Part | OCCT | Checks |
+| --- | --- | --- |
+| Shell, box 40 x 30 x 20 mm with 2 mm walls | 4.579 ms | 6.246 ms |
+| Sweep, round profile of radius 5 mm around a 15 mm bend | 0.658 ms | 2.642 ms |
+| Sweep, spring of 10 turns | 41.505 ms | 47.316 ms |
+| Loft, 20 mm square to 10 mm square | 2.055 ms | 60.263 ms |
+| Whole flange rebuild, for scale | 29.364 ms | Not called |
+
+The loft checks take longest compared with OCCT's own work. They always include OCCT's self-intersection test.
+
+Measured with `atlas_check_benchmark`, which prints the median of nine runs: Release, MSVC 19.44.35230, OCCT 8.0.2, on a shared GitHub-hosted Windows machine. The program ran once, in run [53254986532](https://github.com/povlabs/AtlasCAD/actions/runs/53254986532) at commit `be6c962`. All 12 CTest suites passed in the same run. The coordinating thread read the values from GitHub.
+
+**iPad device build size.** These are two different things. The app calls none of the new tools, so its own size does not show what they will cost. The estimate compares two stripped test libraries for the device, one with today's functions and one that also holds the three tools. It is not the size of an app.
+
+| Size, arm64 device build, Release | Before the new libraries | After |
+| --- | --- | --- |
+| App executable | Not measured | Not measured |
+| Linked test library, an estimate of the later cost | Not measured | Not measured |
+
+[package-ipa.sh](../tools/apple/package-ipa.sh) prints the "after" app size and both test library sizes. The Mac run at the same commit, [53254989358](https://github.com/povlabs/AtlasCAD/actions/runs/53254989358), was still going at the last report on the issue, so its sizes are missing here. The "before" app size must come from a `master` build with the same Xcode version. Older entries give the size of the zipped app, which is a different number.
+
+Also not measured: any of these times on an iPad.
+
 ## 2027-01-02 · Which points and sizes can still move
 
 A full solve now also reports, for each entity, whether its start, end, centre or radius can still move ([#25](https://github.com/povlabs/AtlasCAD/issues/25)). The C call is `atlas_sketch_analyze`, and the app's solved sketch carries the result. No colours changed.
