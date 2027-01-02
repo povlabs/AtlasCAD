@@ -29,10 +29,13 @@ final class ImportTests: XCTestCase {
         XCTAssertTrue(done(), "timed out: \(model.notice?.text ?? "no notice")", line: line)
     }
 
-    /// The drilled 40 x 30 x 20 mm block.
+    /// The drilled 40 x 30 x 20 mm block. A test may ask for it again: the export
+    /// never overwrites, so the file is written once.
     private func stepFile(_ name: String = "Gövde.step") throws -> URL {
         let url = staging.deletingLastPathComponent().appendingPathComponent(name)
-        try KernelModel.drilledBox().exportSTEP(to: url)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try KernelModel.drilledBox().exportSTEP(to: url)
+        }
         return url
     }
 
