@@ -4,6 +4,7 @@
 #include "AtlasCAD.h"
 
 #include "fixture.hpp"
+#include "import.hpp"
 #include "mesh.hpp"
 #include "part.hpp"
 #include "sketch.hpp"
@@ -41,6 +42,10 @@ struct atlas_model {
     bool fixture = false;  // the reference part, which has stricter checks
 };
 
+struct atlas_solid {
+    std::vector<std::uint8_t> data;
+};
+
 struct atlas_sketch_drag_session {
     atlas::SketchDrag drag;
     std::vector<atlas_sketch_entity> staged;  // the caller's IDs, kinds and marks
@@ -49,6 +54,9 @@ struct atlas_sketch_drag_session {
 namespace {
 
 namespace fs = std::filesystem;
+
+// An imported solid can take far more STEP text than the 8 MiB default.
+constexpr std::size_t maxExportBytes = 64 * 1024 * 1024;
 
 // OCCT's STEP translator shares process-wide state, so kernel work is serial.
 std::mutex kernelMutex;
@@ -262,12 +270,19 @@ std::vector<atlas::Feature> toFeatures(const atlas_feature* features, std::uint6
         if (f.entity_start > all.size() || f.entity_count > all.size() - f.entity_start) {
             throw std::invalid_argument("a feature refers to entities that are not there");
         }
+        const bool imports = f.operation == ATLAS_OPERATION_IMPORT;
+        if (imports != (f.solid_data != nullptr) || imports != (f.solid_size != 0)) {
+            throw std::invalid_argument("an import, and only an import, needs solid data");
+        }
         const auto begin = all.begin() + f.entity_start;
         list.push_back({f.id, static_cast<atlas::Operation>(f.operation),
                         static_cast<atlas::Extent>(f.extent), f.reversed != 0, f.distance,
                         static_cast<atlas::BasePlane>(f.plane),
                         {f.face_feature, static_cast<atlas::FaceRole>(f.face_role), f.face_entity},
-                        {begin, begin + f.entity_count}});
+                        {begin, begin + f.entity_count},
+                        imports ? std::string(reinterpret_cast<const char*>(f.solid_data),
+                                              static_cast<std::size_t>(f.solid_size))
+                                : std::string()});
     }
     return list;
 }
@@ -385,7 +400,7 @@ atlas_status atlas_model_export_step(const atlas_model* model, const char* path,
         atlas::writeStep(model->shape, target);
         // The file is ours from here on.
         try {
-            const TopoDS_Shape read = atlas::readStep(target);
+            const TopoDS_Shape read = atlas::readStep(target, maxExportBytes);
             if (model->fixture) {
                 atlas::validateFixture(read);
             }
@@ -574,6 +589,42 @@ atlas_status atlas_base_plane(int32_t plane, atlas_frame* out_frame) {
     return guarded(nullptr, 0, [&](atlas_status&) {
         *out_frame = toFrame(atlas::baseFrame(static_cast<atlas::BasePlane>(plane)));
     });
+}
+
+atlas_status atlas_solid_import_step(const char* path, atlas_solid** out_solid,
+                                     char* error_message, uint64_t error_capacity) {
+    return guarded(error_message, error_capacity, [&](atlas_status& stage) {
+        stage = ATLAS_ERROR_INVALID_ARGUMENT;
+        if (out_solid == nullptr) {
+            throw std::invalid_argument("out_solid is null");
+        }
+        const fs::path source = toPath(path);
+        stage = ATLAS_ERROR_INTERNAL;
+        const std::lock_guard<std::mutex> lock(kernelMutex);
+        stage = ATLAS_ERROR_IMPORT;
+        const std::string data = atlas::encodeSolid(atlas::importStep(source));
+        auto solid = std::make_unique<atlas_solid>();
+        solid->data.assign(data.begin(), data.end());
+        *out_solid = solid.release();
+    });
+}
+
+atlas_status atlas_solid_get_size(const atlas_solid* solid, uint64_t* out_size) {
+    if (solid == nullptr || out_size == nullptr) {
+        return ATLAS_ERROR_INVALID_ARGUMENT;
+    }
+    *out_size = solid->data.size();
+    return ATLAS_OK;
+}
+
+atlas_status atlas_solid_copy_data(const atlas_solid* solid, uint8_t* out_data,
+                                   uint64_t capacity) {
+    return solid == nullptr ? ATLAS_ERROR_INVALID_ARGUMENT
+                            : copyOut(solid->data, out_data, capacity);
+}
+
+void atlas_solid_destroy(atlas_solid* solid) {
+    delete solid;
 }
 
 void atlas_model_destroy(atlas_model* model) {

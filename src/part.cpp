@@ -1,6 +1,7 @@
 #include "part.hpp"
 
 #include "fixture.hpp"
+#include "import.hpp"
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -14,8 +15,10 @@
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
@@ -375,6 +378,7 @@ Frame findPlane(const Feature& feature, const std::vector<PartFace>& faces) {
 
 void check(const Feature& f, bool first) {
     if (f.operation != Operation::Add && f.operation != Operation::Cut) fail("unknown operation");
+    if (!f.solid.empty()) fail("only an import can hold a solid");
     if (f.extent != Extent::OneSide && f.extent != Extent::Symmetric && f.extent != Extent::ThroughAll) {
         fail("unknown extent");
     }
@@ -404,8 +408,27 @@ void blaming(std::uint32_t feature, Work work) {
     }
 }
 
+// Faces are named by their place in the stored solid. Its bytes never change, so
+// neither do the names.
+Part importSolid(const Feature& f, bool first, Names& names) {
+    if (!first) fail("an imported solid must be the first step");
+    if (!f.entities.empty()) fail("an imported solid has no sketch");
+    Part part;
+    part.shape = decodeSolid(f.solid);
+    validateSolid(part.shape);
+    if (!(solidVolume(part.shape) > 0.0)) fail("the imported solid has no volume");
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+    TopExp::MapShapes(part.shape, TopAbs_FACE, faces);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        addNames(names, faces(i), {{f.id, FaceRole::Imported, static_cast<std::uint32_t>(i)}});
+    }
+    part.faces = describeFaces(part.shape, names);
+    return part;
+}
+
 Part apply(const Part& before, const Names& oldNames, const Feature& f, Names& names) {
     const bool first = before.shape.IsNull();
+    if (f.operation == Operation::Import) return importSolid(f, first, names);
     check(f, first);
     const Frame frame = findPlane(f, before.faces);
 
@@ -547,7 +570,10 @@ Part assemble(const std::vector<Feature>& features, std::size_t count, Names& na
 Part buildPart(const std::vector<Feature>& features) {
     Names names;
     Part part = assemble(features, features.size(), names);
-    blaming(features.back().id, [&] { part = simplify(part.shape, names); });
+    // Merging would change an imported solid, so a flush addition keeps its seam.
+    if (features.front().operation != Operation::Import) {
+        blaming(features.back().id, [&] { part = simplify(part.shape, names); });
+    }
     return part;
 }
 

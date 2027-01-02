@@ -12,6 +12,7 @@ The portable proof uses Open CASCADE Technology (OCCT) under LGPL 2.1 with the O
 
 - Since release 0.1, PlaneGCS from FreeCAD 26.3, commit `bdfd04f951df2520c80ef7229a83e37b1d89d4a2`, unmodified, LGPL-2.1-or-later, compiled into the core and the app. Files and license text are in [third_party](../third_party/README.md). Boost is not used; small headers written for AtlasCAD replace what PlaneGCS includes from it.
 - Eigen 3.4.0 headers, MPL-2.0, archive SHA-256 `8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72`, fetched by [the build](../cmake/solver.cmake).
+- Two STEP files for the import tests, not part of the app: one from NIST, in the public domain, and one under the MIT License, Copyright (c) 2025 Tolga Ozuygur. Origins, checksums and the license text are in [tests/step-files](../tests/step-files/README.md).
 
 ## Candidates
 

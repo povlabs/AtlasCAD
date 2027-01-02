@@ -1,8 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The tabs, and under them the commands of the open tab.
 struct CommandManager: View {
     @ObservedObject var model: EditorModel
+    @State private var isImporting = false
+    /// Extensions match in any letter case.
+    private static let stepTypes = ["step", "stp"].compactMap { UTType(filenameExtension: $0) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,6 +21,12 @@ struct CommandManager: View {
             }
         }
         .background(Color.panel)
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: Self.stepTypes) { result in
+            switch result {
+            case .success(let url): model.importSTEP(from: url)
+            case .failure(let error): model.notice = .init(text: error.localizedDescription, kind: .problem)
+            }
+        }
     }
 
     private var tabs: some View {
@@ -59,6 +69,10 @@ struct CommandManager: View {
         case .features:
             extrude("Extruded Boss/Base", "cube.fill", .add)
             extrude("Extruded Cut", "cube.transparent", .cut)
+            CommandButton(title: "Import STEP", isWide: true, action: { isImporting = true }) {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .disabled(!model.canImport)
         case .sketch: sketchCommands
         case .evaluate: evaluation
         }

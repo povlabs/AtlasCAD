@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The part as a tree. A plane is selected, a feature or sketch is edited.
+/// The part as a tree. A plane is selected, a feature or sketch is edited. An
+/// import has nothing to edit, so its row only offers to delete it.
 struct FeatureManager: View {
     @ObservedObject var model: EditorModel
 
@@ -37,11 +38,10 @@ struct FeatureManager: View {
                 }
             }
         case .feature(let id):
-            button(action: { model.editFeature(id) }) {
-                label(model.document.featureName(id) ?? "", indent: 1) {
-                    Image(systemName: model.document.feature(id)?.operation == .cut ? "cube.transparent" : "cube.fill")
-                        .foregroundStyle(Color.solid)
-                }
+            if let solid = model.document.feature(id)?.imported {
+                importRow(id, solid)
+            } else {
+                featureRow(id)
             }
         case .sketch(let id):
             button(action: { model.editSketch(of: id) }) {
@@ -49,6 +49,30 @@ struct FeatureManager: View {
                     Image(systemName: "pencil.and.outline").foregroundStyle(Color.brand)
                 }
             }
+        }
+    }
+
+    private func featureRow(_ id: UInt32) -> some View {
+        button(action: { model.editFeature(id) }) {
+            label(model.document.featureName(id) ?? "", indent: 1) {
+                Image(systemName: model.document.feature(id)?.operation == .cut ? "cube.transparent" : "cube.fill")
+                    .foregroundStyle(Color.solid)
+            }
+        }
+    }
+
+    private func importRow(_ id: UInt32, _ solid: ImportedSolid) -> some View {
+        HStack(spacing: 0) {
+            label(model.document.featureName(id) ?? "", detail: solid.fileName, indent: 1) {
+                Image(systemName: "square.and.arrow.down").foregroundStyle(Color.solid)
+            }
+            .padding(.leading, 6)  // as inside a button
+            .accessibilityElement(children: .combine)
+            Button(role: .destructive) { model.deleteFeature(id) } label: {
+                Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
+            }
+            .buttonStyle(CommandStyle())
+            .disabled(!model.isIdle)
         }
     }
 
@@ -60,10 +84,17 @@ struct FeatureManager: View {
             .disabled(!model.isIdle)
     }
 
-    private func label(_ name: String, indent: Int, @ViewBuilder icon: () -> some View) -> some View {
+    private func label(_ name: String, detail: String? = nil, indent: Int,
+                       @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 10) {
             icon().frame(width: 24)
-            Text(verbatim: name).foregroundStyle(Color.primary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name).foregroundStyle(Color.primary)
+                if let detail {
+                    Text(verbatim: detail).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
+                }
+            }
+            .lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.leading, CGFloat(6 + 20 * indent))

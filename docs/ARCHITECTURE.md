@@ -61,3 +61,20 @@ Order the acyclic feature graph by dependencies with a persistent ID tie-break. 
 Assign IDs to features and semantic outputs. Combine [Modified, Generated and IsDeleted history](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKBO/BRepAlgoAPI/BRepAlgoAPI_BuilderAlgo.hxx) with role, adjacency and geometry checks. A split, deletion or ambiguous match must prompt repair instead of silent retargeting. Face enumeration and GPU IDs expire with their revision.
 
 For future native saves, retain the versioned feature definitions, units and exact data needed to reconstruct imported bodies. Write a sibling candidate, check integrity, then replace atomically using platform-supported primitives. Keep a recoverable checkpoint and journal. Validate migrations on a copy. Bound import sizes and complexity before allocation. Test interruption, storage exhaustion and recovery before entrusting real work to the app.
+
+## Version numbers
+
+A number belongs to one change, and two formats never share one. A change that needs a new format takes the next free number, even if an earlier number is not on the default branch yet. When #24 arrives, it takes in version 3, and the app then opens 1, 2 and 3.
+
+| Part file version | Owner | What the app does |
+| --- | --- | --- |
+| 1 | Release 0.1 | Opens it. The file is rewritten as version 3 only when the person changes the part. |
+| 2 | [#24](https://github.com/povlabs/AtlasCAD/issues/24) | Refuses it as unsupported and leaves it unchanged, until #24 is on the default branch |
+| 3 | STEP import, [#23](https://github.com/povlabs/AtlasCAD/issues/23) | Opens and writes it. The first feature can hold an imported solid. |
+| 4 and later | Free | Refuses it as newer and leaves it unchanged |
+
+`ATLAS_ABI_VERSION` in [AtlasCAD.h](../bridge/include/AtlasCAD.h) counts separately. STEP import owns version 4 of the C interface. The app refuses to run with a core of another version.
+
+## Imported solids
+
+The app copies the picked STEP file to a private folder, and the core reads the copy on the kernel thread. The core returns the exact solid in millimetres as OCCT binary B-Rep. The [document](../apple/AtlasCAD/Document/ImportedSolid.swift) stores those bytes with the file name and a SHA-256, and every rebuild starts from the same bytes. Opening a part checks the SHA-256 before the core sees the data. A face of the import is named by its number in the stored solid, which never changes.

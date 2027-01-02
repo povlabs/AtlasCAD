@@ -43,7 +43,9 @@ struct EditorView: View {
         .task {
             await model.open()
             #if DEBUG
-            if Demo.wantsSketch, let first = model.document.features.first { model.editSketch(of: first.id) }
+            if Demo.wantsSketch, let first = model.document.features.first, first.imported == nil {
+                model.editSketch(of: first.id)
+            }
             #endif
         }
         .onChange(of: scenePhase) { _, phase in

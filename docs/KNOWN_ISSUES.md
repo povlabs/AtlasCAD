@@ -15,6 +15,17 @@ The solver reports what can still move by looking at very small movements from t
 - **Turning points.** A point at the end of its travel, such as a slider whose crank is fully stretched, can be reported as fixed although a larger movement is possible.
 - **Poses where equations look alike**, such as a line that touches a circle at its own end. Here the sketch is shifted, solved again and compared. A part that moves less than the solver can tell apart there, about 0.01 mm on a 100 mm sketch, can be reported as fixed.
 
+## A hostile file can crash OCCT · 2027-01-02
+
+STEP files and stored solids are read by OCCT inside the app. C++ exceptions are caught, but a crash inside OCCT is not contained and closes the app.
+
+- **STEP import.** Size, structure and references are checked before OCCT translates the file. A file made to attack OCCT could still pass those checks. The open part is safe, because it is saved only after an import has succeeded.
+- **Stored solid.** The SHA-256 in a part file finds damage. It does not stop someone who changes the data and the checksum together.
+
+## Seams on imported parts · 2027-01-02
+
+Coplanar faces are not merged in a part that starts from an import, because merging would change the imported solid. Material added flush with one of its faces can show a line between the two.
+
 ## Risk register
 
 See [progress](PROGRESS.md) for completed checks. R1 is resolved for the pinned Windows configuration. The Phase 1 checks for R2, R3, R9 and R10 passed for the reference fixture. General modelling, import isolation and device behaviour remain open.
